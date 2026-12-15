@@ -9,6 +9,7 @@
     { "action": "shell", "resource": "git log *", "effect": "allow" },
     { "action": "shell", "resource": "pnpm compile", "effect": "allow" },
     { "action": "shell", "resource": "pnpm test *", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm lint", "effect": "allow" },
     { "action": "shell", "resource": "pnpm build", "effect": "allow" }
   ]
 }

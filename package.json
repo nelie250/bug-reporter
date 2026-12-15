@@ -1,8 +1,8 @@
 {
-  "name": "wxt-react-starter",
+  "name": "bug-reporter",
   "version": "0.0.0",
   "private": true,
-  "description": "manifest.json description",
+  "description": "Report bugs with a screenshot and technical details.",
   "type": "module",
   "scripts": {
     "dev": "wxt",
@@ -12,6 +12,8 @@
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
     "compile": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run",
     "postinstall": "wxt prepare"
   },
   "dependencies": {
@@ -19,10 +21,15 @@
     "react-dom": "^19.2.4"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@wxt-dev/module-react": "^1.1.5",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "typescript": "^5.9.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2",
     "web-ext": "^10.5.0",
     "wxt": "^0.21.3"
   }
