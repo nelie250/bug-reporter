@@ -1,8 +1,10 @@
+import { ReportBugButton } from '@/components/ReportBugButton.tsx';
+
 function App() {
   return (
     <main className="popup">
       <h1>Bug Reporter</h1>
-      <button type="button">Report a bug</button>
+      <ReportBugButton />
     </main>
   );
 }

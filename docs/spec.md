@@ -64,7 +64,7 @@ page's own code. Keep the latest 20 errors and limit their length.
 
 Strict TypeScript, Vitest, lint, and a popup with one button.
 
-- [ ] `compile`, `test` and `build` pass.
+- [x] `compile`, `test` and `build` pass.
 
 ### M1: Element picker
 

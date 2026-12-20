@@ -6,5 +6,6 @@ export default defineConfig({
   manifest: {
     name: 'Bug Reporter',
     description: 'Report bugs with a screenshot and technical details.',
+    permissions: ['activeTab', 'scripting', 'storage'],
   },
 });
