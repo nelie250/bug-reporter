@@ -38,6 +38,18 @@ button:hover {
   background-color: #1558b0;
 }
 
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.error {
+  margin: 0.75rem 0 0;
+  color: #b91c1c;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
 button:focus-visible {
   outline: 2px solid #1a73e8;
   outline-offset: 2px;
@@ -56,5 +68,9 @@ button:focus-visible {
 
   button:hover {
     background-color: #aecbfa;
+  }
+
+  .error {
+    color: #fca5a5;
   }
 }

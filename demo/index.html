@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bug Reporter demo</title>
+    <style>
+      body {
+        max-width: 720px;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        font-family: system-ui, sans-serif;
+        line-height: 1.5;
+      }
+
+      section {
+        margin: 1.5rem 0;
+      }
+
+      button,
+      .link {
+        margin: 0.25rem;
+      }
+
+      .status {
+        padding: 0.75rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        background: #f8fafc;
+      }
+
+      .pointer-none-wrapper {
+        display: inline-block;
+        padding: 0.5rem;
+        border: 1px dashed #94a3b8;
+      }
+
+      .scroll-area {
+        height: 160px;
+        width: 320px;
+        overflow-y: auto;
+        border: 1px solid #94a3b8;
+        padding: 0.5rem;
+      }
+
+      .scroll-item {
+        height: 48px;
+        margin: 0.25rem 0;
+        padding: 0.5rem;
+        background: #e2e8f0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Bug Reporter demo</h1>
+    <p class="status" id="page-status" role="status">
+      Page click actions: link 0, button 0, hash none
+    </p>
+
+    <section>
+      <h2>Link</h2>
+      <a id="demo-link" class="link" href="#link-followed">Demo link</a>
+    </section>
+
+    <section>
+      <h2>Button with click handler</h2>
+      <button id="click-button" type="button">Click handler button</button>
+    </section>
+
+    <section>
+      <h2>Disabled buttons</h2>
+      <button id="disabled-button" type="button" disabled>
+        Disabled button
+      </button>
+      <div class="pointer-none-wrapper">
+        <button
+          id="pointer-events-none-button"
+          type="button"
+          disabled
+          style="pointer-events: none"
+        >
+          Disabled button (pointer-events: none)
+        </button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Two identical buttons</h2>
+      <div class="duplicate-row">
+        <button type="button" class="duplicate">Duplicate button</button>
+        <button type="button" class="duplicate">Duplicate button</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Nested scroll area</h2>
+      <div class="scroll-area" id="nested-scroll">
+        <div class="scroll-item">Scroll item 1</div>
+        <div class="scroll-item">Scroll item 2</div>
+        <div class="scroll-item">Scroll item 3</div>
+        <div class="scroll-item">Scroll item 4</div>
+        <div class="scroll-item">Scroll item 5</div>
+        <div class="scroll-item">Scroll item 6</div>
+        <div class="scroll-item">Scroll item 7</div>
+        <div class="scroll-item">Scroll item 8</div>
+        <div class="scroll-item">Scroll item 9</div>
+        <div class="scroll-item">Scroll item 10</div>
+      </div>
+    </section>
+
+    <script>
+      const status = document.getElementById('page-status');
+      const link = document.getElementById('demo-link');
+      const button = document.getElementById('click-button');
+      let linkClicks = 0;
+      let buttonClicks = 0;
+
+      function renderStatus() {
+        status.textContent =
+          `Page click actions: link ${linkClicks}, button ${buttonClicks}, ` +
+          `hash ${window.location.hash || 'none'}`;
+      }
+
+      link.addEventListener('click', () => {
+        linkClicks += 1;
+        renderStatus();
+      });
+
+      button.addEventListener('click', () => {
+        buttonClicks += 1;
+        renderStatus();
+      });
+
+      window.addEventListener('hashchange', renderStatus);
+    </script>
+  </body>
+</html>

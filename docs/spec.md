@@ -106,6 +106,14 @@ Strict TypeScript, Vitest, lint, and a popup with one button.
 - [ ] README with demo video, architecture diagram and privacy section.
 - [ ] GitHub Actions runs type-check, tests and build.
 
+## Known limitations
+
+- Elements inside iframes are not supported. The picker only runs in the
+  top-level document.
+- Picking does not work on pages with an open native modal dialog (`<dialog>`
+  opened with `showModal()`), because the dialog sits in the browser's top
+  layer above the overlay.
+
 ## Not in v1
 
 Video recording, network logs, accounts, a server, Jira, Firefox and AI summaries.

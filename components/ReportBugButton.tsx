@@ -1,10 +1,14 @@
-export function ReportBugButton() {
-  const handleReportBug = (): void => {
-    console.log('Report a bug clicked');
-  };
+interface ReportBugButtonProps {
+  disabled?: boolean;
+  onReport: () => void;
+}
 
+export function ReportBugButton({
+  disabled = false,
+  onReport,
+}: ReportBugButtonProps) {
   return (
-    <button type="button" onClick={handleReportBug}>
+    <button type="button" disabled={disabled} onClick={onReport}>
       Report a bug
     </button>
   );
