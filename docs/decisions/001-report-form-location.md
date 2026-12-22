@@ -1,6 +1,6 @@
 # 001: Where the report form lives
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 - Related: `docs/spec.md` (M1 element picker, M2 screenshot and details, M3 report form, M4 GitHub issue)
 

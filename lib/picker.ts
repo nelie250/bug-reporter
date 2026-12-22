@@ -8,6 +8,13 @@ export interface PickerOptions {
   hitTest?: HitTest;
   resultDurationMs?: number;
   onEnd?: () => void;
+  /**
+   * Called with the picked element after the overlay has been removed and two
+   * frames have been painted, so the page can be measured and captured without
+   * the overlay. Resolves to the message shown to the tester. Without it, the
+   * picker shows the element's selector.
+   */
+  onPick?: (target: Element) => Promise<string>;
 }
 
 export interface PickerSession {
@@ -76,6 +83,7 @@ export function startManagedPicker(
 
 const DISABLED_CONTROL_SELECTOR = ':disabled, [aria-disabled="true"]';
 const RESULT_DURATION_MS = 4000;
+const PICK_FAILED_MESSAGE = 'Could not capture the screenshot. Try again.';
 
 function isActivationKey(event: KeyboardEvent): boolean {
   return event.key === 'Enter' || event.key === ' ' || event.code === 'Space';
@@ -133,7 +141,7 @@ export function startPicker(options: PickerOptions = {}): PickerSession {
     options.hitTest ?? ((x, y) => Array.from(doc.elementsFromPoint(x, y)));
   const resultDurationMs = options.resultDurationMs ?? RESULT_DURATION_MS;
 
-  let phase: 'picking' | 'result' | 'ended' = 'picking';
+  let phase: 'picking' | 'capturing' | 'result' | 'ended' = 'picking';
   let pickerAbort: AbortController | null = new AbortController();
   let resultAbort: AbortController | null = null;
   let overlayHost: HTMLDivElement | null = null;
@@ -171,6 +179,42 @@ export function startPicker(options: PickerOptions = {}): PickerSession {
       win.cancelAnimationFrame(handle);
     } else {
       win.clearTimeout(handle);
+    }
+  };
+
+  const waitFrames = (count: number): Promise<void> =>
+    new Promise((resolve) => {
+      const step = (remaining: number): void => {
+        if (remaining <= 0) {
+          resolve();
+          return;
+        }
+        scheduleFrame(() => step(remaining - 1));
+      };
+      step(count);
+    });
+
+  const capturePick = async (
+    target: Element,
+    onPick: (target: Element) => Promise<string>,
+  ): Promise<void> => {
+    phase = 'capturing';
+
+    let message: string;
+    try {
+      // Two frames: the first runs before the overlay removal is painted,
+      // the second runs after it is on screen.
+      await waitFrames(2);
+      if (phase !== 'capturing') {
+        return;
+      }
+      message = await onPick(target);
+    } catch {
+      message = PICK_FAILED_MESSAGE;
+    }
+
+    if (phase === 'capturing') {
+      showResult(message);
     }
   };
 
@@ -426,6 +470,12 @@ export function startPicker(options: PickerOptions = {}): PickerSession {
         host,
       );
       if (!target) {
+        return;
+      }
+
+      if (options.onPick) {
+        stopPickerPhase();
+        void capturePick(target, options.onPick);
         return;
       }
 

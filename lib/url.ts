@@ -12,3 +12,19 @@ export function stripQueryAndHash(rawUrl: string): string | null {
     return null;
   }
 }
+
+/**
+ * True when both URLs point at the same document, ignoring the hash (a hash
+ * change does not load a new page). False if either URL is invalid.
+ */
+export function isSamePage(a: string, b: string): boolean {
+  try {
+    const first = new URL(a);
+    const second = new URL(b);
+    first.hash = '';
+    second.hash = '';
+    return first.href === second.href;
+  } catch {
+    return false;
+  }
+}

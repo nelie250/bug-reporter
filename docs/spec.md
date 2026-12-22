@@ -76,9 +76,9 @@ Strict TypeScript, Vitest, lint, and a popup with one button.
 
 ### M2: Screenshot and details
 
-- [ ] Captures the visible area without the hover overlay.
-- [ ] Marks the element correctly at 100%, 125% and 150% display scaling.
-- [ ] Shows a clear message on pages Chrome does not allow.
+- [x] Captures the visible area without the hover overlay.
+- [x] Marks the element correctly at 100%, 125% and 150% display scaling.
+- [x] Shows a clear message on pages Chrome does not allow.
 
 ### M3: Report form
 

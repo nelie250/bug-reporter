@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bug report preview</title>
+  </head>
+  <body>
+    <main class="report">
+      <h1>Bug report preview</h1>
+      <p id="status" role="status">Loading…</p>
+      <section id="content" hidden>
+        <p class="note">
+          Check the screenshot before sharing it: it may show private data. The
+          report form arrives in a later version.
+        </p>
+        <p id="mark-note" class="note warning" hidden>
+          The element was outside the visible area, so it is not marked.
+        </p>
+        <figure>
+          <img
+            id="screenshot"
+            alt="Screenshot of the visible page with the selected element outlined in red"
+          />
+        </figure>
+        <h2>Technical details</h2>
+        <dl id="details"></dl>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

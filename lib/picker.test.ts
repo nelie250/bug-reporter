@@ -926,3 +926,119 @@ describe('startManagedPicker and result ownership', () => {
     expect(window.__bugReporterPicker).toBeUndefined();
   });
 });
+
+describe('startPicker with onPick (screenshot capture)', () => {
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 5; i += 1) {
+      await Promise.resolve();
+    }
+  }
+
+  it('calls onPick only after the overlay is removed and two frames have run', async () => {
+    const { target, hitTest } = setupTarget();
+    const onPick = vi.fn((picked: Element) => {
+      expect(picked).toBe(target);
+      expect(hosts()).toHaveLength(0);
+      return Promise.resolve('Captured');
+    });
+
+    startTrackedPicker({ doc: document, win: window, hitTest, onPick });
+    dispatchClick(singleHost('picker'), 15, 25);
+
+    expect(hosts('picker')).toHaveLength(0);
+    expect(onPick).not.toHaveBeenCalled();
+
+    frames.flush();
+    await settle();
+    expect(onPick).not.toHaveBeenCalled();
+
+    frames.flush();
+    await settle();
+    expect(onPick).toHaveBeenCalledTimes(1);
+
+    await settle();
+    expect(toastOf(singleHost('result')).textContent).toBe('Captured');
+  });
+
+  it('shows the error message onPick returns', async () => {
+    const { hitTest } = setupTarget();
+    const onPick = vi.fn(() => Promise.resolve('The tab was closed.'));
+
+    startTrackedPicker({ doc: document, win: window, hitTest, onPick });
+    dispatchClick(singleHost('picker'), 15, 25);
+    frames.flush();
+    frames.flush();
+    await settle();
+
+    expect(toastOf(singleHost('result')).textContent).toBe(
+      'The tab was closed.',
+    );
+  });
+
+  it('shows a fallback message when onPick rejects', async () => {
+    const { hitTest } = setupTarget();
+    const onPick = vi.fn(() => Promise.reject(new Error('boom')));
+
+    startTrackedPicker({ doc: document, win: window, hitTest, onPick });
+    dispatchClick(singleHost('picker'), 15, 25);
+    frames.flush();
+    frames.flush();
+    await settle();
+
+    expect(toastOf(singleHost('result')).textContent).toBe(
+      'Could not capture the screenshot. Try again.',
+    );
+  });
+
+  it('does not call onPick or show a result when stopped while waiting', async () => {
+    const { hitTest } = setupTarget();
+    const onPick = vi.fn(() => Promise.resolve('Captured'));
+    const onEnd = vi.fn();
+
+    const session = startTrackedPicker({
+      doc: document,
+      win: window,
+      hitTest,
+      onPick,
+      onEnd,
+    });
+    dispatchClick(singleHost('picker'), 15, 25);
+    session.stop();
+    frames.flush();
+    frames.flush();
+    await settle();
+
+    expect(onPick).not.toHaveBeenCalled();
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(hosts()).toHaveLength(0);
+  });
+
+  it('does not show a result when stopped while onPick is running', async () => {
+    const { hitTest } = setupTarget();
+    let resolvePick: (message: string) => void = () => {};
+    const onPick = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolvePick = resolve;
+        }),
+    );
+
+    const session = startTrackedPicker({
+      doc: document,
+      win: window,
+      hitTest,
+      onPick,
+    });
+    dispatchClick(singleHost('picker'), 15, 25);
+    frames.flush();
+    frames.flush();
+    await settle();
+    expect(onPick).toHaveBeenCalledTimes(1);
+
+    session.stop();
+    resolvePick('Captured');
+    await settle();
+
+    expect(hosts()).toHaveLength(0);
+  });
+});
