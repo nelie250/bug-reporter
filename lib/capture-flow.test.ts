@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createCaptureHandler,
   RATE_LIMIT_RETRY_MS,
+  readConsoleReply,
   type CaptureDeps,
   type MarkedScreenshot,
 } from './capture-flow.ts';
@@ -56,6 +57,9 @@ function setup(overrides: Partial<CaptureDeps> = {}) {
     }),
     openReport: vi.fn(() => Promise.resolve()),
     clearDraftForm: vi.fn(() => Promise.resolve()),
+    getConsoleErrors: vi.fn((): Promise<unknown> =>
+      Promise.reject(new Error('Receiving end does not exist.')),
+    ),
   };
 
   const deps: CaptureDeps = {
@@ -390,5 +394,90 @@ describe('createCaptureHandler: size and storage', () => {
 
     expect(await handle(validMessage(), sender())).toEqual({ ok: true });
     expect(saved[0]?.mark).toBeNull();
+  });
+});
+
+const ERROR_ENTRY = {
+  kind: 'console.error',
+  message: 'TypeError: x is undefined',
+  stack: ['at app.js:1:2'],
+  at: 5,
+  count: 1,
+} as const;
+
+describe('readConsoleReply', () => {
+  it('treats a valid reply as recording on', () => {
+    expect(readConsoleReply({ errors: [ERROR_ENTRY] })).toEqual({
+      recording: 'on',
+      errors: [ERROR_ENTRY],
+    });
+    expect(readConsoleReply({ errors: [] })).toEqual({
+      recording: 'on',
+      errors: [],
+    });
+  });
+
+  it.each([
+    ['nothing', undefined],
+    ['a string', 'errors'],
+    ['an extra field', { errors: [], html: '<b>' }],
+    ['a broken entry', { errors: [{ ...ERROR_ENTRY, count: 0 }] }],
+    [
+      'too many errors',
+      { errors: Array.from({ length: 21 }, () => ERROR_ENTRY) },
+    ],
+    [
+      'a message that is too long',
+      { errors: [{ ...ERROR_ENTRY, message: 'x'.repeat(1001) }] },
+    ],
+  ])('treats %s as recording off', (_name, reply) => {
+    expect(readConsoleReply(reply)).toEqual({ recording: 'off', errors: [] });
+  });
+});
+
+describe('createCaptureHandler: console errors', () => {
+  it('stores the errors the relay sent, asking the sender’s tab', async () => {
+    const { mocks, handle, saved } = setup({
+      getConsoleErrors: vi.fn(() => Promise.resolve({ errors: [ERROR_ENTRY] })),
+    });
+
+    expect(await handle(validMessage(), sender())).toEqual({ ok: true });
+    expect(saved[0]?.details.consoleRecording).toBe('on');
+    expect(saved[0]?.details.consoleErrors).toEqual([ERROR_ENTRY]);
+    expect(mocks.captureVisibleTab).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the relay in the tab that sent the pick', async () => {
+    const getConsoleErrors = vi.fn(() => Promise.resolve({ errors: [] }));
+    const { handle } = setup({ getConsoleErrors });
+    await handle(validMessage(), sender());
+    expect(getConsoleErrors).toHaveBeenCalledWith(7);
+  });
+
+  it('records "off" when no relay answers, and still opens the report', async () => {
+    const { mocks, handle, saved } = setup();
+
+    expect(await handle(validMessage(), sender())).toEqual({ ok: true });
+    expect(saved[0]?.details.consoleRecording).toBe('off');
+    expect(saved[0]?.details.consoleErrors).toEqual([]);
+    expect(mocks.openReport).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops an invalid reply instead of storing it', async () => {
+    const { handle, saved } = setup({
+      getConsoleErrors: () =>
+        Promise.resolve({ errors: [{ ...ERROR_ENTRY, kind: 'warn' }] }),
+    });
+
+    expect(await handle(validMessage(), sender())).toEqual({ ok: true });
+    expect(saved[0]?.details.consoleRecording).toBe('off');
+    expect(saved[0]?.details.consoleErrors).toEqual([]);
+  });
+
+  it('does not ask for errors when the pick is rejected', async () => {
+    const getConsoleErrors = vi.fn(() => Promise.resolve({ errors: [] }));
+    const { handle } = setup({ getConsoleErrors });
+    await handle(null, sender());
+    expect(getConsoleErrors).not.toHaveBeenCalled();
   });
 });

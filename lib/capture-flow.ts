@@ -1,4 +1,5 @@
-import { buildTechnicalDetails } from './details.ts';
+import { GetConsoleErrorsResponseSchema } from './console-entry.ts';
+import { buildTechnicalDetails, type ConsoleCapture } from './details.ts';
 import {
   checkScreenshotSize,
   captureDelayMs,
@@ -45,6 +46,11 @@ export interface CaptureDeps {
   saveDraft(draft: Draft): Promise<void>;
   /** Removes the previous report's form text, so a new capture starts fresh. */
   clearDraftForm(): Promise<void>;
+  /**
+   * Asks the console relay in the tab's top frame for its errors. Rejects
+   * when no relay is running there, meaning recording is off.
+   */
+  getConsoleErrors(tabId: number): Promise<unknown>;
   openReport(
     draftId: string,
     openerTabId: number,
@@ -53,6 +59,19 @@ export interface CaptureDeps {
 }
 
 export const RATE_LIMIT_RETRY_MS = 1000;
+
+const RECORDING_OFF: ConsoleCapture = { recording: 'off', errors: [] };
+
+/**
+ * Reads the relay's reply. Any valid reply means recording was running; an
+ * invalid one counts as off, so the report never holds unchecked data.
+ */
+export function readConsoleReply(reply: unknown): ConsoleCapture {
+  const parsed = GetConsoleErrorsResponseSchema.safeParse(reply);
+  return parsed.success
+    ? { recording: 'on', errors: parsed.data.errors }
+    : RECORDING_OFF;
+}
 
 /**
  * Handles one `element-picked` message from start to finish. Never throws:
@@ -133,6 +152,12 @@ export function createCaptureHandler(deps: CaptureDeps) {
         }
       }
 
+      // After the screenshot, which is the time-sensitive part. A missing
+      // relay only means recording is off: it never fails the capture.
+      const consoleCapture = await deps
+        .getConsoleErrors(sender.tabId)
+        .then(readConsoleReply, () => RECORDING_OFF);
+
       let marked: MarkedScreenshot;
       try {
         marked = await deps.markScreenshot(
@@ -155,7 +180,11 @@ export function createCaptureHandler(deps: CaptureDeps) {
         screenshot: screenshot.dataUrl,
         mark: marked.mark,
         image: marked.image,
-        details,
+        details: {
+          ...details,
+          consoleRecording: consoleCapture.recording,
+          consoleErrors: consoleCapture.errors,
+        },
       };
 
       const validDraft = DraftSchema.safeParse(draft);

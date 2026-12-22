@@ -13,6 +13,7 @@ import {
   completeFields,
   FIELD_LABELS,
   orderedErrors,
+  setConsoleIncluded,
   setIncluded,
   validateReport,
   type DraftForm,
@@ -153,6 +154,17 @@ export function ReportPage({ draft, initialForm, actions }: ReportPageProps) {
     update({
       ...latest.current,
       excluded: setIncluded(latest.current.excluded, key, included),
+    });
+  };
+
+  const toggleConsole = (index: number, included: boolean): void => {
+    update({
+      ...latest.current,
+      excludedConsole: setConsoleIncluded(
+        latest.current.excludedConsole,
+        index,
+        included,
+      ),
     });
   };
 
@@ -364,6 +376,8 @@ export function ReportPage({ draft, initialForm, actions }: ReportPageProps) {
           draft={draft}
           excluded={form.excluded}
           onToggle={toggle}
+          excludedConsole={form.excludedConsole}
+          onToggleConsole={toggleConsole}
         />
 
         <div className="actions">

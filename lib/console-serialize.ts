@@ -1,4 +1,4 @@
-import { MAX_CONSOLE_MESSAGE } from './console-entry.ts';
+import { MAX_CONSOLE_MESSAGE } from './console-constants.ts';
 
 /** How deep objects and arrays are shown. */
 export const MAX_DEPTH = 3;

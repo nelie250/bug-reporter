@@ -1,10 +1,15 @@
+import { CONSOLE_KIND_LABELS } from '@/lib/console-entry.ts';
 import { detailRows, type ExcludableKey } from '@/lib/detail-rows.ts';
 import type { Draft } from '@/lib/draft.ts';
+import { consoleErrorText } from '@/lib/issue-markdown.ts';
 
 interface TechnicalDetailsProps {
   draft: Draft;
   excluded: readonly ExcludableKey[];
   onToggle: (key: ExcludableKey, included: boolean) => void;
+  /** Positions of console errors left out of the report. */
+  excludedConsole: readonly number[];
+  onToggleConsole: (index: number, included: boolean) => void;
 }
 
 /**
@@ -16,6 +21,8 @@ export function TechnicalDetails({
   draft,
   excluded,
   onToggle,
+  excludedConsole,
+  onToggleConsole,
 }: TechnicalDetailsProps) {
   const screenshotIncluded = !excluded.includes('screenshot');
 
@@ -71,7 +78,80 @@ export function TechnicalDetails({
           })}
         </ul>
       </section>
+
+      <ConsoleErrors
+        draft={draft}
+        excludedConsole={excludedConsole}
+        onToggleConsole={onToggleConsole}
+      />
     </>
+  );
+}
+
+/**
+ * The page's recorded errors. Their text came from the page, so it is shown
+ * only as text inside <pre>, never as HTML.
+ */
+function ConsoleErrors({
+  draft,
+  excludedConsole,
+  onToggleConsole,
+}: Pick<
+  TechnicalDetailsProps,
+  'draft' | 'excludedConsole' | 'onToggleConsole'
+>) {
+  const { consoleRecording, consoleErrors } = draft.details;
+  const heading =
+    consoleRecording === 'on'
+      ? `Console errors (${consoleErrors.length})`
+      : 'Console errors';
+
+  return (
+    <section className="console" aria-labelledby="console-heading">
+      <h2 id="console-heading">{heading}</h2>
+      {consoleRecording === 'off' ? (
+        <p className="note">
+          Console recording was off for this page, so no errors are included. To
+          record them next time, turn on recording in the Bug Reporter popup and
+          reload the page.
+        </p>
+      ) : consoleErrors.length === 0 ? (
+        <p className="note">No console errors were recorded on this page.</p>
+      ) : (
+        <>
+          <p className="note">
+            Secrets and email addresses were hidden, but check each error before
+            sharing it: it may still show private data. Untick any you do not
+            want to share.
+          </p>
+          <ol className="console-list">
+            {consoleErrors.map((entry, index) => {
+              const included = !excludedConsole.includes(index);
+              const textId = `console-text-${index}`;
+              const times = entry.count > 1 ? ` (${entry.count} times)` : '';
+              return (
+                <li
+                  // The list never changes order after capture.
+                  key={index}
+                  className={included ? undefined : 'excluded'}
+                >
+                  <IncludeToggle
+                    id={`include-console-${index}`}
+                    label={`Error ${index + 1}: ${CONSOLE_KIND_LABELS[entry.kind]}${times}`}
+                    included={included}
+                    describedBy={textId}
+                    onChange={(next) => onToggleConsole(index, next)}
+                  />
+                  <pre id={textId} className="value">
+                    {consoleErrorText(entry)}
+                  </pre>
+                </li>
+              );
+            })}
+          </ol>
+        </>
+      )}
+    </section>
   );
 }
 

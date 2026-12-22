@@ -74,3 +74,55 @@ button:focus-visible {
     color: #fca5a5;
   }
 }
+
+.recording {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #dadce0;
+}
+
+.recording h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.recording p {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.recording .note {
+  color: #5f6368;
+  font-size: 0.8125rem;
+}
+
+button.secondary {
+  border-color: #1a73e8;
+  background-color: transparent;
+  color: #1a73e8;
+}
+
+button.secondary:hover {
+  background-color: #e8f0fe;
+}
+
+@media (prefers-color-scheme: dark) {
+  .recording {
+    border-top-color: #5f6368;
+  }
+
+  .recording .note {
+    color: #bdc1c6;
+  }
+
+  button.secondary {
+    border-color: #8ab4f8;
+    background-color: transparent;
+    color: #8ab4f8;
+  }
+
+  button.secondary:hover {
+    background-color: #303134;
+  }
+}

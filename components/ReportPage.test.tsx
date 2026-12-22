@@ -559,3 +559,123 @@ describe('ReportPage: drafts', () => {
     );
   });
 });
+
+function draftWithErrors(): Draft {
+  const draft = testDraft();
+  return {
+    ...draft,
+    details: {
+      ...draft.details,
+      consoleRecording: 'on',
+      consoleErrors: [
+        {
+          kind: 'console.error',
+          message: 'Save failed: [redacted]',
+          stack: ['at save (app.js:10:5)'],
+          at: 1,
+          count: 3,
+        },
+        {
+          kind: 'unhandledrejection',
+          message: '<img src=x onerror=alert(1)> ```',
+          stack: [],
+          at: 2,
+          count: 1,
+        },
+      ],
+    },
+  };
+}
+
+describe('ReportPage: console errors', () => {
+  it('says recording was off, with no toggles', () => {
+    renderPage();
+    expect(
+      screen.getByRole('heading', { name: 'Console errors' }),
+    ).toBeTruthy();
+    expect(screen.getByText(/Console recording was off/)).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: /^Error \d/ })).toBeNull();
+  });
+
+  it('says when recording was on but nothing was recorded', () => {
+    const draft = testDraft();
+    renderPage(emptyDraftForm(ID), {
+      ...draft,
+      details: { ...draft.details, consoleRecording: 'on' },
+    });
+    expect(
+      screen.getByRole('heading', { name: 'Console errors (0)' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText('No console errors were recorded on this page.'),
+    ).toBeTruthy();
+  });
+
+  it('lists each error as text with its own Include toggle', () => {
+    renderPage(emptyDraftForm(ID), draftWithErrors());
+
+    expect(
+      screen.getByRole('heading', { name: 'Console errors (2)' }),
+    ).toBeTruthy();
+    const first = screen.getByRole('checkbox', {
+      name: 'Error 1: console.error (3 times)',
+    });
+    expect(first).toHaveProperty('checked', true);
+    expect(first.getAttribute('aria-describedby')).toBe('console-text-0');
+    expect(document.getElementById('console-text-0')?.textContent).toBe(
+      'Save failed: [redacted]\nat save (app.js:10:5)',
+    );
+    expect(
+      screen.getByRole('checkbox', {
+        name: 'Error 2: Unhandled promise rejection',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('shows hostile error text as text, not HTML', () => {
+    renderPage(emptyDraftForm(ID), draftWithErrors());
+    const pre = document.getElementById('console-text-1');
+    expect(pre?.tagName).toBe('PRE');
+    expect(pre?.textContent).toBe('<img src=x onerror=alert(1)> ```');
+    expect(pre?.querySelector('img')).toBeNull();
+  });
+
+  it('excludes an error, saves that, and leaves it out of the issue', async () => {
+    const { user, mocks } = renderPage(filledForm(), draftWithErrors());
+    const second = screen.getByRole('checkbox', {
+      name: 'Error 2: Unhandled promise rejection',
+    });
+
+    await user.click(second);
+
+    expect(second.closest('li')?.classList.contains('excluded')).toBe(true);
+    await waitFor(() => {
+      expect(mocks.persist.mock.lastCall?.[0].excludedConsole).toEqual([1]);
+    });
+
+    await clickCreate(user);
+    await waitFor(() => {
+      expect(mocks.openIssue).toHaveBeenCalledTimes(1);
+    });
+    const body =
+      new URL(mocks.openIssue.mock.lastCall?.[0] ?? '').searchParams.get(
+        'body',
+      ) ?? '';
+    expect(body).toContain('Save failed: [redacted]');
+    expect(body).not.toContain('onerror');
+  });
+
+  it('restores excluded errors from a saved draft', () => {
+    renderPage(filledForm({ excludedConsole: [0] }), draftWithErrors());
+    expect(
+      screen.getByRole('checkbox', {
+        name: 'Error 1: console.error (3 times)',
+      }),
+    ).toHaveProperty('checked', false);
+    expect(
+      screen.getByRole('checkbox', {
+        name: 'Error 2: Unhandled promise rejection',
+      }),
+    ).toHaveProperty('checked', true);
+  });
+});

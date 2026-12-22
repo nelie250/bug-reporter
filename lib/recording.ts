@@ -58,6 +58,73 @@ export function isExactOriginPattern(pattern: string): boolean {
   return EXACT_ORIGIN_PATTERN.test(pattern);
 }
 
+/**
+ * True when one granted host permission pattern gives access to `site`, an
+ * exact origin pattern. Granted patterns may be broad: `<all_urls>`,
+ * `*://*\/*`, `https://*.example.com/*`. A granted pattern without a port
+ * covers every port; one with a port covers only that port.
+ */
+export function covers(granted: string, site: string): boolean {
+  const target = parsePattern(site);
+  if (!target || target.host.includes('*') || target.scheme === '*') {
+    return false;
+  }
+  if (granted === '<all_urls>') {
+    return true;
+  }
+  const grant = parsePattern(granted);
+  if (!grant) {
+    return false;
+  }
+
+  const schemeOk = grant.scheme === '*' || grant.scheme === target.scheme;
+  const portOk =
+    grant.port === null || grant.port === '*' || grant.port === target.port;
+  let hostOk: boolean;
+  if (grant.host === '*') {
+    hostOk = true;
+  } else if (grant.host.startsWith('*.')) {
+    const domain = grant.host.slice(2);
+    hostOk = target.host === domain || target.host.endsWith(`.${domain}`);
+  } else {
+    hostOk = grant.host === target.host;
+  }
+  return schemeOk && hostOk && portOk;
+}
+
+/** True when any granted pattern gives access to `site`. */
+export function isCoveredBy(
+  site: string,
+  grantedOrigins: readonly string[],
+): boolean {
+  return grantedOrigins.some((granted) => covers(granted, site));
+}
+
+interface ParsedPattern {
+  scheme: string;
+  host: string;
+  port: string | null;
+}
+
+const PATTERN_PARTS = /^(\*|[a-z][a-z0-9+.-]*):\/\/([^/]*)\/.*$/i;
+const HOST_AND_PORT = /^(\[[^\]]*\]|[^:]*)(?::(\d+|\*))?$/;
+
+function parsePattern(pattern: string): ParsedPattern | null {
+  const parts = PATTERN_PARTS.exec(pattern);
+  if (!parts?.[1] || !parts[2]) {
+    return null;
+  }
+  const hostAndPort = HOST_AND_PORT.exec(parts[2]);
+  if (!hostAndPort?.[1]) {
+    return null;
+  }
+  return {
+    scheme: parts[1].toLowerCase(),
+    host: hostAndPort[1].toLowerCase(),
+    port: hostAndPort[2] ?? null,
+  };
+}
+
 /** True when granted access covers more than single sites. */
 export function hasBroadAccess(grantedOrigins: readonly string[]): boolean {
   return grantedOrigins.some((origin) => !isExactOriginPattern(origin));
@@ -136,29 +203,33 @@ export interface SyncPlan {
 }
 
 /**
- * Compares granted host access with registered scripts. Every exact origin
- * that is granted gets both scripts; broad patterns are ignored. Scripts for
- * sites no longer granted are removed, and so is a half-registered pair,
- * which is then registered again.
+ * Compares granted host access with registered scripts.
+ *
+ * - Every exact origin that is granted gets both scripts. Broad patterns
+ *   (such as "On all sites") never cause a registration.
+ * - Scripts already registered for an exact origin stay while granted access
+ *   still covers it, even if only through a broad pattern. That is the case
+ *   when the tester turned recording on for one site while the extension had
+ *   access to all sites: Chrome then does not list the site separately.
+ * - Everything else of ours is removed: scripts for sites no longer covered,
+ *   scripts for a broad pattern, and half-registered pairs, which are then
+ *   registered again if still wanted.
  */
 export function planSync(
   grantedOrigins: readonly string[],
   registeredIds: readonly string[],
 ): SyncPlan {
-  const wanted = new Set(grantedOrigins.filter(isExactOriginPattern));
-  const ours = registeredIds.filter((id) => patternFromScriptId(id) !== null);
+  const granted = new Set(grantedOrigins.filter(isExactOriginPattern));
+  const keep = (pattern: string): boolean =>
+    isExactOriginPattern(pattern) &&
+    isRegistered(pattern, registeredIds) &&
+    isCoveredBy(pattern, grantedOrigins);
 
-  const unregister = ours.filter((id) => {
+  const unregister = registeredIds.filter((id) => {
     const pattern = patternFromScriptId(id);
-    return (
-      pattern === null ||
-      !wanted.has(pattern) ||
-      !isRegistered(pattern, registeredIds)
-    );
+    return pattern !== null && !keep(pattern);
   });
-  const register = [...wanted].filter(
-    (pattern) => !isRegistered(pattern, registeredIds),
-  );
+  const register = [...granted].filter((pattern) => !keep(pattern));
 
   return { register, unregister };
 }
@@ -172,7 +243,10 @@ export interface RecordingDeps {
   removeOrigin: (pattern: string) => Promise<boolean>;
 }
 
-/** Registers both scripts for one site, unless they already are. */
+/**
+ * Registers both scripts for one site, unless they already are. Refuses when
+ * the extension has no access to the site.
+ */
 export async function enableRecording(
   deps: RecordingDeps,
   pattern: string,
@@ -180,7 +254,15 @@ export async function enableRecording(
   if (!isExactOriginPattern(pattern)) {
     throw new Error('Recording can only be turned on for one site at a time.');
   }
-  const registered = await deps.getRegisteredIds();
+  const [granted, registered] = await Promise.all([
+    deps.getGrantedOrigins(),
+    deps.getRegisteredIds(),
+  ]);
+  if (!isCoveredBy(pattern, granted)) {
+    throw new Error(
+      'Bug Reporter does not have access to this site. Allow access and try again.',
+    );
+  }
   if (isRegistered(pattern, registered)) {
     return;
   }
@@ -272,4 +354,44 @@ export function recordingState(
   return relayAnswered
     ? { state: 'on', host: target.host }
     : { state: 'needs-reload', host: target.host };
+}
+
+/** Everything the popup shows about recording for the current tab. */
+export interface RecordingView {
+  state: RecordingState;
+  /** The site's pattern, or null when recording is unavailable here. */
+  pattern: string | null;
+  /** True when site access is set to all sites or a wildcard domain. */
+  broadAccess: boolean;
+}
+
+/**
+ * Works out the popup's view from what the browser reports. Recording counts
+ * as on only when both scripts are registered and Chrome still gives access
+ * to the site: just after access is removed in chrome://extensions the
+ * scripts may not be unregistered yet, and the popup must already say off.
+ */
+export function recordingView(input: {
+  url: string | undefined;
+  grantedOrigins: readonly string[];
+  registeredIds: readonly string[];
+  relayAnswered: boolean;
+}): RecordingView {
+  const target = recordingTarget(input.url);
+  const broadAccess = hasBroadAccess(input.grantedOrigins);
+  if (!target.ok) {
+    return {
+      state: recordingState(target, false, false),
+      pattern: null,
+      broadAccess,
+    };
+  }
+  const registered =
+    isRegistered(target.pattern, input.registeredIds) &&
+    isCoveredBy(target.pattern, input.grantedOrigins);
+  return {
+    state: recordingState(target, registered, input.relayAnswered),
+    pattern: target.pattern,
+    broadAccess,
+  };
 }

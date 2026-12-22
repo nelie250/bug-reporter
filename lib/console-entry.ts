@@ -1,24 +1,23 @@
 import { z } from 'zod/mini';
 
-/** Longest error message kept, in characters. */
-export const MAX_CONSOLE_MESSAGE = 1000;
-/** Stack lines kept per error. */
-export const MAX_STACK_LINES = 10;
-/** Longest stack line kept, in characters. */
-export const MAX_STACK_LINE = 300;
-/** Errors kept per page: only the most recent ones. */
-export const MAX_CONSOLE_ENTRIES = 20;
-/** Highest repeat count shown for an error logged again and again. */
-export const MAX_REPEAT_COUNT = 9999;
-/**
- * Longest event detail the relay will read from the page. Anything longer is
- * dropped before parsing, so a hostile page cannot make the relay do much
- * work.
- */
-export const MAX_EVENT_DETAIL = 20_000;
+import {
+  MAX_CONSOLE_ENTRIES,
+  MAX_CONSOLE_MESSAGE,
+  MAX_EVENT_DETAIL,
+  MAX_REPEAT_COUNT,
+  MAX_STACK_LINE,
+  MAX_STACK_LINES,
+} from './console-constants.ts';
 
-/** Name of the DOM event the main-world script sends to the relay. */
-export const CONSOLE_EVENT_NAME = 'bug-reporter:console';
+export {
+  CONSOLE_EVENT_NAME,
+  MAX_CONSOLE_ENTRIES,
+  MAX_CONSOLE_MESSAGE,
+  MAX_EVENT_DETAIL,
+  MAX_REPEAT_COUNT,
+  MAX_STACK_LINE,
+  MAX_STACK_LINES,
+} from './console-constants.ts';
 
 export const CONSOLE_KINDS = [
   'console.error',
@@ -101,7 +100,14 @@ export type RecordingRequest = z.infer<typeof RecordingRequestSchema>;
 
 /** Background -> popup: the result of a recording request. */
 export const RecordingResponseSchema = z.discriminatedUnion('ok', [
-  z.strictObject({ ok: z.literal(true) }),
+  z.strictObject({
+    ok: z.literal(true),
+    /**
+     * Only for recording-disable: false when Chrome kept the site access,
+     * for example because it is set to all sites.
+     */
+    accessRemoved: z.optional(z.boolean()),
+  }),
   z.strictObject({
     ok: z.literal(false),
     error: z.string().check(z.minLength(1), z.maxLength(500)),

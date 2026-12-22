@@ -93,6 +93,21 @@
     </section>
 
     <section>
+      <h2>Console errors</h2>
+      <p>
+        Console recording works on http and https only. Serve this folder, for
+        example with <code>python -m http.server 8000 --directory demo</code>,
+        and open <code>http://localhost:8000</code>.
+      </p>
+      <button id="console-error-button" type="button">console.error</button>
+      <button id="uncaught-error-button" type="button">Uncaught error</button>
+      <button id="rejection-button" type="button">Unhandled rejection</button>
+      <p class="status" id="error-status" role="status">
+        Page error handlers ran: error 0, unhandledrejection 0
+      </p>
+    </section>
+
+    <section>
       <h2>Nested scroll area</h2>
       <div class="scroll-area" id="nested-scroll">
         <div class="scroll-item">Scroll item 1</div>
@@ -132,6 +147,52 @@
       });
 
       window.addEventListener('hashchange', renderStatus);
+
+      // Console errors. The page's own handlers must still run while Bug
+      // Reporter records. The fake secrets check redaction in the report.
+      const errorStatus = document.getElementById('error-status');
+      let errorEvents = 0;
+      let rejectionEvents = 0;
+
+      function renderErrorStatus() {
+        errorStatus.textContent =
+          `Page error handlers ran: error ${errorEvents}, ` +
+          `unhandledrejection ${rejectionEvents}`;
+      }
+
+      window.addEventListener('error', () => {
+        errorEvents += 1;
+        renderErrorStatus();
+      });
+
+      window.addEventListener('unhandledrejection', () => {
+        rejectionEvents += 1;
+        renderErrorStatus();
+      });
+
+      document
+        .getElementById('console-error-button')
+        .addEventListener('click', () => {
+          console.error(
+            'Save failed for ada@example.com',
+            { status: 500, token: 'demo-secret-123' },
+            document.getElementById('console-error-button'),
+          );
+        });
+
+      document
+        .getElementById('uncaught-error-button')
+        .addEventListener('click', () => {
+          setTimeout(() => {
+            throw new TypeError('cart.items is undefined');
+          });
+        });
+
+      document
+        .getElementById('rejection-button')
+        .addEventListener('click', () => {
+          Promise.reject(new Error('Request failed: Bearer abc.def.ghi'));
+        });
     </script>
   </body>
 </html>

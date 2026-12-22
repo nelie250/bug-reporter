@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  covers,
   disableRecording,
   enableRecording,
   hasBroadAccess,
+  isCoveredBy,
   isExactOriginPattern,
   isRegistered,
   MAIN_SCRIPT,
@@ -11,6 +13,7 @@ import {
   planSync,
   recordingState,
   recordingTarget,
+  recordingView,
   RELAY_SCRIPT,
   scriptIds,
   scriptsFor,
@@ -111,6 +114,49 @@ describe('hasBroadAccess', () => {
   });
 });
 
+describe('covers', () => {
+  it.each([
+    ['https://shop.example/*', SHOP],
+    ['https://*/*', SHOP],
+    ['*://*/*', SHOP],
+    ['<all_urls>', SHOP],
+    ['https://*.example/*', SHOP],
+    ['https://*.example/*', 'https://a.b.example/*'],
+    ['http://localhost/*', 'http://localhost:3000/*'],
+    ['http://localhost:3000/*', 'http://localhost:3000/*'],
+    ['https://SHOP.example/*', SHOP],
+    ['http://[::1]/*', 'http://[::1]:8080/*'],
+  ])('%j gives access to %j', (granted, site) => {
+    expect(covers(granted, site)).toBe(true);
+  });
+
+  it.each([
+    ['http://shop.example/*', SHOP],
+    ['https://other.example/*', SHOP],
+    ['https://*.example.com/*', SHOP],
+    ['https://*.shop.example/*', 'https://notshop.example/*'],
+    ['https://*.example/*', 'https://example.evil/*'],
+    ['http://localhost:8080/*', 'http://localhost:3000/*'],
+    ['ftp://*/*', SHOP],
+    ['not a pattern', SHOP],
+    ['', SHOP],
+  ])('%j does not give access to %j', (granted, site) => {
+    expect(covers(granted, site)).toBe(false);
+  });
+
+  it.each(BROAD)('never treats the broad pattern %j as a site', (pattern) => {
+    expect(covers('<all_urls>', pattern)).toBe(false);
+    expect(covers(pattern, pattern)).toBe(false);
+  });
+
+  it('checks every granted pattern', () => {
+    expect(isCoveredBy(SHOP, ['https://other.example/*', 'https://*/*'])).toBe(
+      true,
+    );
+    expect(isCoveredBy(SHOP, [])).toBe(false);
+  });
+});
+
 describe('scriptsFor', () => {
   it('registers the relay first, then the main-world capture', () => {
     expect(scriptsFor(SHOP)).toEqual([
@@ -194,6 +240,29 @@ describe('planSync', () => {
     });
   });
 
+  it('keeps a site turned on while access is set to all sites', () => {
+    // Chrome does not list the site separately in that case.
+    expect(planSync(['https://*/*', 'http://*/*'], bothIds(SHOP))).toEqual({
+      register: [],
+      unregister: [],
+    });
+  });
+
+  it('removes that site when "On all sites" is taken away', () => {
+    expect(planSync([], bothIds(SHOP))).toEqual({
+      register: [],
+      unregister: bothIds(SHOP),
+    });
+  });
+
+  it.each(BROAD)('does not keep a half-registered pair under %j', (pattern) => {
+    const { relay } = scriptIds(SHOP);
+    expect(planSync([pattern], [relay])).toEqual({
+      register: [],
+      unregister: [relay],
+    });
+  });
+
   it('replaces a half-registered pair', () => {
     const { main } = scriptIds(SHOP);
     expect(planSync([SHOP], [main])).toEqual({
@@ -232,6 +301,18 @@ describe('enableRecording', () => {
     const { deps } = fakeDeps([pattern]);
     await expect(enableRecording(deps, pattern)).rejects.toThrow(/one site/);
     expect(deps.register).not.toHaveBeenCalled();
+  });
+
+  it('refuses a site the extension has no access to', async () => {
+    const { deps } = fakeDeps(['https://other.example/*']);
+    await expect(enableRecording(deps, SHOP)).rejects.toThrow(/access/);
+    expect(deps.register).not.toHaveBeenCalled();
+  });
+
+  it('registers only the one site when access is set to all sites', async () => {
+    const { deps, state } = fakeDeps(['https://*/*', 'http://*/*']);
+    await enableRecording(deps, SHOP);
+    expect(state.registered.sort()).toEqual(bothIds(SHOP).sort());
   });
 });
 
@@ -336,5 +417,88 @@ describe('recordingState', () => {
     expect(
       recordingState(recordingTarget('chrome://settings'), false, false),
     ).toMatchObject({ state: 'unavailable' });
+  });
+});
+
+describe('recordingView', () => {
+  const URL = 'https://shop.example/cart?id=1';
+
+  it('is off for a site that was never turned on', () => {
+    expect(
+      recordingView({
+        url: URL,
+        grantedOrigins: [],
+        registeredIds: [],
+        relayAnswered: false,
+      }),
+    ).toEqual({
+      state: { state: 'off', host: 'shop.example' },
+      pattern: SHOP,
+      broadAccess: false,
+    });
+  });
+
+  it('asks for a reload, then is on once the relay answers', () => {
+    const input = {
+      url: URL,
+      grantedOrigins: [SHOP],
+      registeredIds: bothIds(SHOP),
+    };
+    expect(recordingView({ ...input, relayAnswered: false }).state).toEqual({
+      state: 'needs-reload',
+      host: 'shop.example',
+    });
+    expect(recordingView({ ...input, relayAnswered: true }).state).toEqual({
+      state: 'on',
+      host: 'shop.example',
+    });
+  });
+
+  it('says off as soon as access is removed, before scripts are unregistered', () => {
+    const view = recordingView({
+      url: URL,
+      grantedOrigins: [],
+      registeredIds: bothIds(SHOP),
+      relayAnswered: true,
+    });
+    expect(view.state).toEqual({ state: 'off', host: 'shop.example' });
+  });
+
+  it('is off with "On all sites" access alone, and flags the broad access', () => {
+    expect(
+      recordingView({
+        url: URL,
+        grantedOrigins: ['https://*/*', 'http://*/*'],
+        registeredIds: [],
+        relayAnswered: false,
+      }),
+    ).toEqual({
+      state: { state: 'off', host: 'shop.example' },
+      pattern: SHOP,
+      broadAccess: true,
+    });
+  });
+
+  it('is on for a site turned on under "On all sites" access', () => {
+    const view = recordingView({
+      url: URL,
+      grantedOrigins: ['https://*/*'],
+      registeredIds: bothIds(SHOP),
+      relayAnswered: true,
+    });
+    expect(view.state.state).toBe('on');
+    expect(view.broadAccess).toBe(true);
+  });
+
+  it('is unavailable on pages that cannot be recorded', () => {
+    const view = recordingView({
+      url: 'chrome://extensions/',
+      grantedOrigins: ['<all_urls>'],
+      registeredIds: [],
+      relayAnswered: false,
+    });
+    expect(view.state.state).toBe('unavailable');
+    expect(view.pattern).toBeNull();
+    expect(view.broadAccess).toBe(true);
   });
 });

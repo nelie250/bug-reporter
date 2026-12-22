@@ -3,10 +3,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   callerStack,
+  createPageEmitter,
   installConsoleCapture,
   type CaptureWindow,
 } from './console-capture.ts';
-import type { RawConsoleEvent } from './console-entry.ts';
+import {
+  CONSOLE_EVENT_NAME,
+  decodeConsoleEvent,
+  type RawConsoleEvent,
+} from './console-entry.ts';
+import { createConsoleRelay } from './console-relay.ts';
 
 const NOW = 1_700_000_000_000;
 const cleanups: (() => void)[] = [];
@@ -296,5 +302,114 @@ describe('callerStack', () => {
     const site = new Error();
     site.stack = 'Error\n    at error (main.js:1:1)';
     expect(callerStack(site)).toBeNull();
+  });
+});
+
+/** The real jsdom window; the test global `window` is not an EventTarget. */
+function realWindow(): Window & typeof globalThis {
+  const win = document.defaultView;
+  if (!win) {
+    throw new Error('jsdom has no window.');
+  }
+  return win;
+}
+
+describe('createPageEmitter', () => {
+  const sample: RawConsoleEvent = {
+    kind: 'console.error',
+    message: 'Boom',
+    stack: 'at app.js:1:1',
+    at: NOW,
+  };
+
+  function listen(): unknown[] {
+    const details: unknown[] = [];
+    const listener = (event: Event): void => {
+      details.push(Reflect.get(event, 'detail'));
+    };
+    const win = realWindow();
+    win.addEventListener(CONSOLE_EVENT_NAME, listener);
+    cleanups.push(() => {
+      win.removeEventListener(CONSOLE_EVENT_NAME, listener);
+    });
+    return details;
+  }
+
+  it('sends a JSON string the relay can read back', () => {
+    const details = listen();
+    createPageEmitter(realWindow())(sample);
+    expect(details).toHaveLength(1);
+    expect(typeof details[0]).toBe('string');
+    expect(decodeConsoleEvent(details[0])).toEqual(sample);
+  });
+
+  it('keeps working after the page replaces what it uses', () => {
+    const details = listen();
+    const win = realWindow();
+    const emit = createPageEmitter(win);
+
+    const spies = [
+      vi.spyOn(win, 'dispatchEvent').mockReturnValue(false),
+      vi
+        .spyOn(win.EventTarget.prototype, 'dispatchEvent')
+        .mockReturnValue(false),
+      vi.spyOn(win.JSON, 'stringify').mockReturnValue('"fake"'),
+    ];
+    const SavedCustomEvent = win.CustomEvent;
+    cleanups.push(() => {
+      spies.forEach((spy) => {
+        spy.mockRestore();
+      });
+      win.CustomEvent = SavedCustomEvent;
+    });
+    class FakeCustomEvent<T> extends SavedCustomEvent<T> {
+      constructor(_type: string, init?: CustomEventInit<T>) {
+        super('fake', init);
+      }
+    }
+    win.CustomEvent = FakeCustomEvent;
+
+    emit(sample);
+    expect(details).toHaveLength(1);
+    expect(decodeConsoleEvent(details[0])).toEqual(sample);
+  });
+});
+
+describe('main world to relay', () => {
+  it('delivers a console.error call to the relay, redacted', () => {
+    const win = realWindow();
+    const relay = createConsoleRelay('id');
+    const listener = (event: Event): void => {
+      relay.onPageEvent(Reflect.get(event, 'detail'));
+    };
+    win.addEventListener(CONSOLE_EVENT_NAME, listener);
+    cleanups.push(() => {
+      win.removeEventListener(CONSOLE_EVENT_NAME, listener);
+    });
+
+    const original = vi.fn();
+    const restoreConsole = win.console.error;
+    win.console.error = original;
+    cleanups.push(() => {
+      win.console.error = restoreConsole;
+    });
+
+    cleanups.push(
+      installConsoleCapture(win, createPageEmitter(win), {
+        now: () => NOW,
+      }),
+    );
+    win.console.error('Login failed for ada@example.com');
+
+    expect(original).toHaveBeenCalledWith('Login failed for ada@example.com');
+    const reply = relay.onMessage({ type: 'get-console-errors' }, { id: 'id' });
+    expect(reply?.errors).toEqual([
+      expect.objectContaining({
+        kind: 'console.error',
+        message: 'Login failed for [email]',
+        at: NOW,
+        count: 1,
+      }),
+    ]);
   });
 });

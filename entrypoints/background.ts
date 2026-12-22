@@ -4,11 +4,51 @@ import {
   createCaptureHandler,
   type MarkedScreenshot,
 } from '@/lib/capture-flow.ts';
+import type { GetConsoleErrorsRequest } from '@/lib/console-entry.ts';
 import { DRAFT_FORM_STORAGE_KEY, DRAFT_STORAGE_KEY } from '@/lib/draft.ts';
 import { computeMarkBox, drawMark } from '@/lib/mark.ts';
 import type { Rect, Size } from '@/lib/messages.ts';
+import {
+  createRecordingHandler,
+  isRecordingMessage,
+} from '@/lib/recording-messages.ts';
+import { syncRecording, type RecordingDeps } from '@/lib/recording.ts';
+import { createSerialQueue } from '@/lib/serial-queue.ts';
+
+const recordingDeps: RecordingDeps = {
+  getGrantedOrigins: async () =>
+    (await browser.permissions.getAll()).origins ?? [],
+  getRegisteredIds: async () =>
+    (await browser.scripting.getRegisteredContentScripts()).map(
+      (script) => script.id,
+    ),
+  register: (scripts) => browser.scripting.registerContentScripts(scripts),
+  unregister: (ids) => browser.scripting.unregisterContentScripts({ ids }),
+  removeOrigin: (pattern) => browser.permissions.remove({ origins: [pattern] }),
+};
 
 export default defineBackground(() => {
+  // Every change to registered scripts goes through this queue.
+  const run = createSerialQueue();
+  const sync = (): void => {
+    void run(() => syncRecording(recordingDeps)).catch((error: unknown) => {
+      console.error('Bug Reporter could not update console recording.', error);
+    });
+  };
+
+  // Access granted in the popup or in chrome://extensions, access removed,
+  // browser start, install and update. Only exact sites get scripts.
+  browser.permissions.onAdded.addListener(sync);
+  browser.permissions.onRemoved.addListener(sync);
+  browser.runtime.onStartup.addListener(sync);
+  browser.runtime.onInstalled.addListener(sync);
+
+  const handleRecording = createRecordingHandler(recordingDeps, {
+    extensionId: browser.runtime.id,
+    popupUrl: browser.runtime.getURL('/popup.html'),
+    run,
+  });
+
   const handle = createCaptureHandler({
     extensionId: browser.runtime.id,
     userAgent: navigator.userAgent,
@@ -30,11 +70,18 @@ export default defineBackground(() => {
       const url = `${browser.runtime.getURL('/report.html')}?id=${encodeURIComponent(draftId)}`;
       await browser.tabs.create({ url, openerTabId, index });
     },
+    getConsoleErrors: (tabId) => {
+      const request: GetConsoleErrorsRequest = { type: 'get-console-errors' };
+      return browser.tabs.sendMessage(tabId, request, { frameId: 0 });
+    },
   });
 
   browser.runtime.onMessage.addListener(
     (message: unknown, sender, sendResponse) => {
-      void handle(message, sender).then(sendResponse);
+      const reply = isRecordingMessage(message)
+        ? handleRecording(message, sender)
+        : handle(message, sender);
+      void reply.then(sendResponse);
       // Keep the channel open for the asynchronous response.
       return true;
     },

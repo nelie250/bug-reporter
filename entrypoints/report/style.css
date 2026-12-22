@@ -210,6 +210,30 @@ figure.excluded img {
   white-space: nowrap;
 }
 
+/* Console errors */
+
+.console-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.console-list li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+}
+
+.console-list pre {
+  margin: 0.4rem 0 0;
+  padding: 0.5rem;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Actions */
 
 .actions {

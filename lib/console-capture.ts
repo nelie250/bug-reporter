@@ -1,4 +1,5 @@
 import type { RawConsoleEvent } from './console-entry.ts';
+import { CONSOLE_EVENT_NAME } from './console-constants.ts';
 import { describeError, serializeArgs } from './console-serialize.ts';
 
 /** The parts of the page's window the capture uses. */
@@ -137,4 +138,41 @@ export function callerStack(site: Error): string | null {
     return null;
   }
   return stack.split('\n').slice(2).join('\n') || null;
+}
+
+/** The parts of the page's window the emitter uses. */
+export interface EmitWindow extends EventTarget {
+  CustomEvent: typeof CustomEvent;
+  JSON: JSON;
+}
+
+/**
+ * Sends each event to the isolated-world relay as a DOM event on `window`.
+ * The detail is a JSON string, because objects created in the page's world
+ * arrive as null in the isolated world.
+ *
+ * `dispatchEvent`, `CustomEvent` and `JSON.stringify` are kept when this
+ * runs, at document_start, before any page script, so a page that replaces
+ * them later cannot change how events are sent. The page can still listen to
+ * the event or send fake ones: the relay treats every event as untrusted.
+ */
+export function createPageEmitter(
+  win: EmitWindow,
+): (event: RawConsoleEvent) => void {
+  const apply = Reflect.apply;
+  const dispatch: unknown = Reflect.get(win, 'dispatchEvent');
+  const stringify: unknown = Reflect.get(win.JSON, 'stringify');
+  const Custom = win.CustomEvent;
+  const json = win.JSON;
+
+  return (event) => {
+    if (typeof dispatch !== 'function' || typeof stringify !== 'function') {
+      return;
+    }
+    const detail: unknown = apply(stringify, json, [event]);
+    if (typeof detail !== 'string') {
+      return;
+    }
+    apply(dispatch, win, [new Custom(CONSOLE_EVENT_NAME, { detail })]);
+  };
 }

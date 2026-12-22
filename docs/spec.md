@@ -42,7 +42,9 @@ screenshot must be pasted, and long reports must be shortened to fit the URL.
 ### Minimum permissions
 
 Use `activeTab`, `scripting` and `storage`. Access to a page starts only when
-the tester uses the extension on it.
+the tester uses the extension on it. Console recording adds
+`optional_host_permissions` for `https://*/*` and `http://*/*`: nothing is
+granted at install, and the popup asks for one site at a time.
 
 ### Console recording is opt-in per site
 
@@ -50,6 +52,28 @@ A script injected after the click cannot see errors that already happened.
 The tester can therefore enable recording for one site. The extension then
 requests access to that site only, and runs a small script there before the
 page's own code. Keep the latest 20 errors and limit their length.
+
+How it works (details in `docs/decisions/002-console-recording.md`):
+
+- Turning recording on asks Chrome for access to exactly the current origin,
+  such as `https://shop.example/*`. The background then registers two
+  scripts for that origin with `scripting.registerContentScripts`, at
+  `document_start`, top frame only, kept across browser restarts: a capture
+  script in the page's own world and a relay in the extension's isolated
+  world.
+- Scripts are only ever registered for exact origins. Broad access, such as
+  "On all sites" chosen in `chrome://extensions`, never registers anything by
+  itself; the popup then says "Site access is set to all sites; recording
+  still only runs on sites you turn on here."
+- The capture script reports `console.error` calls, uncaught errors and
+  unhandled rejections to the relay. The page's console behaves as before.
+- The relay treats everything from the page as untrusted: it validates it,
+  redacts secrets and email addresses, shortens it (1,000 characters per
+  message, 10 stack lines) and keeps the latest 20 errors.
+- When the tester picks an element, the background asks the relay for its
+  errors. The report shows each one with an Include toggle.
+- Turning recording off removes both scripts first, then the site access.
+  Removing the access in `chrome://extensions` also turns recording off.
 
 ## Privacy
 
@@ -63,6 +87,21 @@ page's own code. Keep the latest 20 errors and limit their length.
   report text, screenshot or GitHub account data is stored there.
 - Report drafts live in `storage.session` and are deleted when Chrome closes,
   when the tester discards the report, or when a new element is picked.
+- Console recording is off until the tester turns it on for a site. Console
+  messages are written by the page and can contain anything it logs, which
+  sits uneasily with "never collect input values". To limit that:
+  - only error messages and stack lines are kept, never other console output,
+    network data, cookies or storage;
+  - logged objects are summarised without calling getters, and DOM elements
+    are shown as their tag, id and classes only, never their text or values;
+  - bearer tokens, JWTs, values named like secrets (`token=`, `password:`,
+    `api_key` and similar) and email addresses are replaced with
+    `[redacted]` or `[email]` before an error is kept;
+  - query strings and hashes are removed from URLs in stack lines;
+  - errors stay in the page's memory until a report is made, then in the
+    draft like the rest of the report, and the tester can untick each one.
+    Redaction is best effort: the tester must still read the errors before
+    sharing them.
 
 ## Milestones
 
@@ -101,10 +140,10 @@ Strict TypeScript, Vitest, lint, and a popup with one button.
 
 ### M5: Console errors
 
-- [ ] Recording can be turned on and off per site.
-- [ ] Captures `console.error`, uncaught errors and unhandled rejections.
-- [ ] The page's console still behaves normally.
-- [ ] Turning it off also removes the site permission.
+- [x] Recording can be turned on and off per site.
+- [x] Captures `console.error`, uncaught errors and unhandled rejections.
+- [x] The page's console still behaves normally.
+- [x] Turning it off also removes the site permission.
 
 ### M6: Release
 
@@ -126,6 +165,26 @@ Strict TypeScript, Vitest, lint, and a popup with one button.
   It is not synced between devices.
 - Drafts do not survive a browser crash or restart, because `storage.session`
   is cleared then.
+- Console recording only sees errors that happen after it was turned on and
+  the page was reloaded. Tabs already open show "Reload the page to start
+  recording."
+- Console recording works on `http` and `https` sites only, not on `file://`
+  pages, and only in the top-level frame, not in iframes.
+- The page can see the capture script's events and can send fake ones. Errors
+  in a report are what the page reported, not proof of what happened.
+- Because `console.error` is wrapped, DevTools may show `console-main.js`
+  instead of the page's own file as the source of a `console.error` message,
+  unless DevTools hides extension scripts (Settings > Ignore list > "Content
+  scripts injected by extensions"). The stack trace and the message itself are
+  unchanged.
+- Access granted in `chrome://extensions` counts as consent: if the tester
+  allows a single site there, recording turns on for it as if it had been
+  turned on in the popup.
+- Broad access ("On all sites" or a wildcard domain) is never used to start
+  recording; the tester still turns it on site by site in the popup.
+- If site access is set to "On all sites", turning recording off stops the
+  scripts, but Chrome may keep the access. The popup says so; the tester can
+  change it in `chrome://extensions`.
 
 ## Not in v1
 
