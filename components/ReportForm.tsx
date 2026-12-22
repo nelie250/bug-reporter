@@ -15,6 +15,7 @@ export function fieldInputId(name: FieldName): string {
 }
 
 const HINTS: Partial<Record<FieldName, string>> = {
+  repo: 'For example octo-org/shop. Bug Reporter remembers it for this site.',
   steps: 'One step per line, starting from the page you were on.',
 };
 
@@ -28,6 +29,12 @@ interface ReportFormProps {
 export function ReportForm({ fields, errors, onChange }: ReportFormProps) {
   return (
     <div className="fields">
+      <TextField
+        name="repo"
+        value={fields.repo}
+        error={errors.repo}
+        onChange={(value) => onChange('repo', value)}
+      />
       <TextField
         name="title"
         value={fields.title}
@@ -109,6 +116,7 @@ function TextField({
           {...common}
           type="text"
           autoComplete="off"
+          spellCheck={name === 'repo' ? false : undefined}
           onChange={(event) => onChange(event.target.value)}
         />
       )}

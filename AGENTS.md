@@ -40,6 +40,9 @@ Read `docs/spec.md` before planning any feature.
 9. Check current official docs for WXT and Chrome APIs instead of guessing.
 10. I am learning. After each task, explain the key decisions in under 150 words
     and ask me one question that checks my understanding.
+11. Every storage schema change must keep data saved by older versions
+    loadable: give new fields a default, or migrate the old shape. Add a test
+    that loads data in the previous version's shape.
 
 ## Done means
 

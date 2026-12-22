@@ -154,6 +154,14 @@ reliable.
   is cleared then. There is one draft at a time: a new capture replaces the
   previous one and clears its form. Whether to clear the draft after the issue
   is created is decided in M4.
+- **What happens after "Create issue" (M4):** the draft is kept, so the tester
+  can copy text again if GitHub drops it or the tab is closed by mistake. The
+  form records when an issue tab was opened, and the button becomes "Open
+  GitHub again" with a note, so a second issue is a deliberate choice. A
+  "Discard report" button (with a confirmation) deletes the capture and form.
+- **Clipboard order (M4):** the screenshot is copied before the GitHub tab is
+  opened, and the tab opens only after the copy succeeds or fails, because
+  `navigator.clipboard.write` needs the report page to have focus.
 
 ## References
 

@@ -6,12 +6,17 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { buildTechnicalDetails } from '@/lib/details.ts';
 import type { Draft } from '@/lib/draft.ts';
-import { emptyDraftForm, type DraftForm } from '@/lib/report-form.ts';
+import type { RepoRef } from '@/lib/github.ts';
+import {
+  emptyDraftForm,
+  type DraftForm,
+  type ReportFields,
+} from '@/lib/report-form.ts';
 import { validMessage } from '@/lib/test-fixtures.ts';
 
 import { ReportPage } from './ReportPage.tsx';
@@ -37,31 +42,78 @@ function testDraft(): Draft {
   };
 }
 
-function renderPage(initialForm: DraftForm = emptyDraftForm(ID)) {
-  const persist = vi.fn((form: DraftForm) => {
-    void form;
-    return Promise.resolve();
-  });
+function validFields(): ReportFields {
+  return {
+    repo: 'octo-org/shop',
+    title: 'Save fails',
+    steps: 'Click Save',
+    expected: 'Saved',
+    actual: 'Nothing',
+    severity: 'high',
+  };
+}
+
+function filledForm(change: Partial<DraftForm> = {}): DraftForm {
+  return { ...emptyDraftForm(ID), fields: validFields(), ...change };
+}
+
+/** Records the order in which the page calls out, to check copy-then-open. */
+function makeActions() {
+  const calls: string[] = [];
+  const mocks = {
+    persist: vi.fn((form: DraftForm) => {
+      void form;
+      return Promise.resolve();
+    }),
+    copyScreenshot: vi.fn(() => {
+      calls.push('copy:start');
+      // Slower than the rest, so opening early would show up in `calls`.
+      return new Promise<void>((resolve) => {
+        setTimeout(() => {
+          calls.push('copy:done');
+          resolve();
+        }, 20);
+      });
+    }),
+    saveRepo: vi.fn((repo: RepoRef) => {
+      calls.push(`saveRepo:${repo.owner}/${repo.repo}`);
+      return Promise.resolve();
+    }),
+    openIssue: vi.fn((url: string) => {
+      void url;
+      calls.push('open');
+      return Promise.resolve();
+    }),
+    discard: vi.fn(() => Promise.resolve()),
+  };
+  return { calls, mocks };
+}
+
+function renderPage(
+  initialForm: DraftForm = emptyDraftForm(ID),
+  draft: Draft = testDraft(),
+) {
+  const { calls, mocks } = makeActions();
   const user = userEvent.setup();
   render(
-    <ReportPage
-      draft={testDraft()}
-      initialForm={initialForm}
-      persist={persist}
-    />,
+    <ReportPage draft={draft} initialForm={initialForm} actions={mocks} />,
   );
-  return { user, persist };
+  return { user, calls, mocks };
 }
 
 function errorSummary(): HTMLElement {
   return screen.getByRole('alert');
 }
 
+async function clickCreate(user: UserEvent): Promise<void> {
+  await user.click(screen.getByRole('button', { name: 'Create issue' }));
+}
+
 afterEach(() => {
   cleanup();
 });
 
-describe('ReportPage: submitting', () => {
+describe('ReportPage: validation', () => {
   it('shows no errors before the first submit', () => {
     renderPage();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -70,16 +122,16 @@ describe('ReportPage: submitting', () => {
     ).toBeNull();
   });
 
-  it('an empty submit shows 5 errors and focuses the summary', async () => {
-    const { user } = renderPage();
+  it('an empty submit shows 6 errors, focuses the summary and opens nothing', async () => {
+    const { user, mocks } = renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'Create issue' }));
+    await clickCreate(user);
 
     const summary = errorSummary();
     expect(within(summary).getByRole('heading').textContent).toBe(
-      'There are 5 problems with the report',
+      'There are 6 problems with the report',
     );
-    expect(within(summary).getAllByRole('link')).toHaveLength(5);
+    expect(within(summary).getAllByRole('link')).toHaveLength(6);
     expect(document.activeElement).toBe(summary);
 
     const title = screen.getByLabelText('Title');
@@ -88,10 +140,12 @@ describe('ReportPage: submitting', () => {
     expect(document.getElementById(describedBy)?.textContent).toBe(
       'Enter a title.',
     );
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(mocks.copyScreenshot).not.toHaveBeenCalled();
+    expect(mocks.openIssue).not.toHaveBeenCalled();
   });
 
   it.each([
+    ['GitHub repository', 'field-repo'],
     ['Title', 'field-title'],
     ['Steps to reproduce', 'field-steps'],
     ['Expected result', 'field-expected'],
@@ -99,7 +153,7 @@ describe('ReportPage: submitting', () => {
     ['Severity', 'field-severity-critical'],
   ])('the summary link for %s focuses its field', async (label, id) => {
     const { user } = renderPage();
-    await user.click(screen.getByRole('button', { name: 'Create issue' }));
+    await clickCreate(user);
 
     const link = within(errorSummary()).getByRole('link', {
       name: new RegExp(`^${label}:`),
@@ -111,19 +165,19 @@ describe('ReportPage: submitting', () => {
 
   it('updates errors as you type after the first submit', async () => {
     const { user } = renderPage();
-    await user.click(screen.getByRole('button', { name: 'Create issue' }));
+    await clickCreate(user);
 
     await user.type(screen.getByLabelText('Title'), 'Save fails');
 
     expect(within(errorSummary()).getByRole('heading').textContent).toBe(
-      'There are 4 problems with the report',
+      'There are 5 problems with the report',
     );
     expect(
       screen.getByLabelText('Title').getAttribute('aria-invalid'),
     ).toBeNull();
 
     await user.clear(screen.getByLabelText('Title'));
-    expect(within(errorSummary()).getAllByRole('link')).toHaveLength(5);
+    expect(within(errorSummary()).getAllByRole('link')).toHaveLength(6);
 
     await user.type(screen.getByLabelText('Title'), 'a'.repeat(121));
     expect(
@@ -131,26 +185,256 @@ describe('ReportPage: submitting', () => {
     ).toBe('Title: Title must be 120 characters or fewer (now 121).');
   });
 
-  it('shows the ready message when every field is valid', async () => {
-    const { user } = renderPage();
-
-    await user.type(screen.getByLabelText('Title'), 'Save fails');
-    await user.type(screen.getByLabelText('Steps to reproduce'), 'Click Save');
-    await user.type(screen.getByLabelText('Expected result'), 'Saved');
-    await user.type(screen.getByLabelText('Actual result'), 'Nothing');
-    await user.click(screen.getByLabelText('High'));
-    await user.click(screen.getByRole('button', { name: 'Create issue' }));
-
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByRole('status').textContent).toMatch(
-      /The report is complete/,
+  it('shows an error for a repository that is not owner/repository', async () => {
+    const { user, mocks } = renderPage(
+      filledForm({ fields: { ...validFields(), repo: '' } }),
     );
+
+    await user.type(screen.getByLabelText('GitHub repository'), 'octo-org');
+    await clickCreate(user);
+
+    expect(
+      within(errorSummary()).getByRole('link', { name: /^GitHub repository:/ })
+        .textContent,
+    ).toBe(
+      'GitHub repository: Use the form owner/repository, for example octo-org/shop.',
+    );
+    expect(
+      screen.getByLabelText('GitHub repository').getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(mocks.openIssue).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReportPage: creating the issue', () => {
+  it('finishes copying the screenshot before opening GitHub', async () => {
+    const { user, calls, mocks } = renderPage(filledForm());
+
+    await clickCreate(user);
+
+    await waitFor(() => {
+      expect(mocks.openIssue).toHaveBeenCalledTimes(1);
+    });
+    expect(calls).toEqual([
+      'copy:start',
+      'copy:done',
+      'saveRepo:octo-org/shop',
+      'open',
+    ]);
+    const url = mocks.openIssue.mock.lastCall?.[0] ?? '';
+    expect(url).toMatch(
+      /^https:\/\/github\.com\/octo-org\/shop\/issues\/new\?title=Save%20fails&body=/,
+    );
+    expect(
+      screen.getByText(/The screenshot is on your clipboard/),
+    ).toBeTruthy();
+  });
+
+  it('opens GitHub only after a failed copy, and offers the download', async () => {
+    const { user, calls, mocks } = renderPage(filledForm());
+    mocks.copyScreenshot.mockImplementation(() => {
+      calls.push('copy:start');
+      return new Promise<void>((_resolve, reject) => {
+        setTimeout(() => {
+          calls.push('copy:failed');
+          reject(new Error('Document is not focused.'));
+        }, 20);
+      });
+    });
+
+    await clickCreate(user);
+
+    await waitFor(() => {
+      expect(mocks.openIssue).toHaveBeenCalledTimes(1);
+    });
+    expect(calls).toEqual([
+      'copy:start',
+      'copy:failed',
+      'saveRepo:octo-org/shop',
+      'open',
+    ]);
+    expect(screen.getByText(/could not be copied/)).toBeTruthy();
+    const download = screen.getByRole('link', {
+      name: 'Download the screenshot',
+    });
+    expect(download.classList.contains('highlight')).toBe(true);
+    expect(download.getAttribute('download')).toBe('bug-screenshot.png');
+  });
+
+  it('does not copy the screenshot when it is excluded', async () => {
+    const { user, mocks } = renderPage(
+      filledForm({ excluded: ['screenshot'] }),
+    );
+
+    expect(
+      screen.queryByRole('link', { name: 'Download the screenshot' }),
+    ).toBeNull();
+    await clickCreate(user);
+
+    await waitFor(() => {
+      expect(mocks.openIssue).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.copyScreenshot).not.toHaveBeenCalled();
+    expect(mocks.openIssue.mock.lastCall?.[0]).not.toMatch(/Screenshot/);
+  });
+
+  it('still opens GitHub when the repository cannot be remembered', async () => {
+    const { user, mocks } = renderPage(filledForm());
+    mocks.saveRepo.mockImplementation(() => Promise.reject(new Error('quota')));
+
+    await clickCreate(user);
+
+    await waitFor(() => {
+      expect(mocks.openIssue).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('switches to "Open GitHub again" so a second issue is deliberate', async () => {
+    const { user, mocks } = renderPage(filledForm());
+
+    await clickCreate(user);
+
+    const again = await screen.findByRole('button', {
+      name: 'Open GitHub again',
+    });
+    expect(screen.queryByRole('button', { name: 'Create issue' })).toBeNull();
+    const noteId = again.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(noteId)?.textContent).toMatch(
+      /An issue tab was already opened/,
+    );
+    expect(document.activeElement?.textContent).toBe(
+      'GitHub opened in a new tab',
+    );
+    await waitFor(() => {
+      expect(typeof mocks.persist.mock.lastCall?.[0].issueOpenedAt).toBe(
+        'number',
+      );
+    });
+
+    await user.click(again);
+    await waitFor(() => {
+      expect(mocks.openIssue).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('shows "Open GitHub again" for a restored report that was already opened', () => {
+    renderPage(filledForm({ issueOpenedAt: 1_700_000_000_000 }));
+    expect(
+      screen.getByRole('button', { name: 'Open GitHub again' }),
+    ).toBeTruthy();
+  });
+
+  it('names the fields that were shortened to fit the link', async () => {
+    const long = 'ü'.repeat(5000);
+    const { user, mocks } = renderPage(
+      filledForm({
+        fields: { ...validFields(), steps: long, expected: long, actual: 'x' },
+      }),
+    );
+
+    await clickCreate(user);
+
+    await waitFor(() => {
+      expect(mocks.openIssue).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      (mocks.openIssue.mock.lastCall?.[0] ?? '').length,
+    ).toBeLessThanOrEqual(8000);
+    expect(
+      screen.getByText(/were shortened/).textContent?.replace(/\s+/g, ' '),
+    ).toMatch(
+      /To fit in a GitHub link, Steps to reproduce, Expected result were shortened/,
+    );
+  });
+
+  it('shows an error and opens nothing when the report cannot fit', async () => {
+    const draft = testDraft();
+    const huge = '😢'.repeat(400);
+    draft.details = {
+      ...draft.details,
+      pageUrl: `https://shop.example/${huge}`,
+      language: huge,
+      element: { ...draft.details.element, selector: huge, role: huge },
+    };
+    const { user, mocks } = renderPage(filledForm(), draft);
+
+    await clickCreate(user);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/too long for a GitHub link/);
+    expect(document.activeElement).toBe(alert);
+    expect(mocks.copyScreenshot).not.toHaveBeenCalled();
+    expect(mocks.openIssue).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Create issue' })).toBeTruthy();
+  });
+
+  it('shows an error when the GitHub tab cannot be opened', async () => {
+    const { user, mocks } = renderPage(filledForm());
+    mocks.openIssue.mockImplementation(() =>
+      Promise.reject(new Error('No tab')),
+    );
+
+    await clickCreate(user);
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /could not be opened/,
+    );
+    expect(screen.getByRole('button', { name: 'Create issue' })).toBeTruthy();
+  });
+});
+
+describe('ReportPage: discarding', () => {
+  it('asks first, then deletes the report and stops saving', async () => {
+    const { user, mocks } = renderPage(filledForm());
+
+    await user.click(screen.getByRole('button', { name: 'Discard report' }));
+    const confirm = screen.getByRole('button', { name: 'Yes, discard' });
+    expect(document.activeElement).toBe(confirm);
+    expect(mocks.discard).not.toHaveBeenCalled();
+
+    await user.click(confirm);
+
+    expect((await screen.findByRole('status')).textContent).toMatch(
+      /The report was discarded/,
+    );
+    expect(mocks.discard).toHaveBeenCalledTimes(1);
+    mocks.persist.mockClear();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(mocks.persist).not.toHaveBeenCalled();
+  });
+
+  it('keeps the report and returns focus when the tester changes their mind', async () => {
+    const { user, mocks } = renderPage(filledForm());
+
+    await user.click(screen.getByRole('button', { name: 'Discard report' }));
+    await user.click(screen.getByRole('button', { name: 'Keep the report' }));
+
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Discard report' }),
+    );
+    expect(mocks.discard).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Title')).toHaveProperty(
+      'value',
+      'Save fails',
+    );
+  });
+
+  it('shows an error when discarding fails', async () => {
+    const { user, mocks } = renderPage(filledForm());
+    mocks.discard.mockImplementation(() => Promise.reject(new Error('x')));
+
+    await user.click(screen.getByRole('button', { name: 'Discard report' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, discard' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/could not be discarded/);
+    expect(document.activeElement).toBe(alert);
   });
 });
 
 describe('ReportPage: include toggles', () => {
   it('excludes and re-includes the screenshot', async () => {
-    const { user, persist } = renderPage();
+    const { user, mocks } = renderPage();
     const toggle = screen.getByRole('checkbox', {
       name: 'Include the screenshot in the report',
     });
@@ -163,9 +447,7 @@ describe('ReportPage: include toggles', () => {
     expect(figure?.classList.contains('excluded')).toBe(true);
     expect(screen.getAllByText('Not included')).toHaveLength(1);
     await waitFor(() => {
-      expect(persist).toHaveBeenLastCalledWith(
-        expect.objectContaining({ excluded: ['screenshot'] }),
-      );
+      expect(mocks.persist.mock.lastCall?.[0].excluded).toEqual(['screenshot']);
     });
 
     await user.click(toggle);
@@ -175,7 +457,7 @@ describe('ReportPage: include toggles', () => {
   });
 
   it('excludes a technical detail and keeps its value readable by name', async () => {
-    const { user, persist } = renderPage();
+    const { user, mocks } = renderPage();
     const pageUrl = screen.getByRole('checkbox', { name: 'Page URL' });
 
     expect(pageUrl.getAttribute('aria-describedby')).toBe('value-pageUrl');
@@ -183,9 +465,7 @@ describe('ReportPage: include toggles', () => {
 
     expect(pageUrl.closest('li')?.classList.contains('excluded')).toBe(true);
     await waitFor(() => {
-      expect(persist).toHaveBeenLastCalledWith(
-        expect.objectContaining({ excluded: ['pageUrl'] }),
-      );
+      expect(mocks.persist.mock.lastCall?.[0].excluded).toEqual(['pageUrl']);
     });
   });
 });
@@ -195,6 +475,7 @@ describe('ReportPage: drafts', () => {
     renderPage({
       draftId: ID,
       fields: {
+        repo: 'octo-org/shop',
         title: 'Saved title',
         steps: 'Saved steps',
         expected: 'Saved expected',
@@ -202,8 +483,13 @@ describe('ReportPage: drafts', () => {
         severity: 'medium',
       },
       excluded: ['screenshot', 'role'],
+      issueOpenedAt: null,
     });
 
+    expect(screen.getByLabelText('GitHub repository')).toHaveProperty(
+      'value',
+      'octo-org/shop',
+    );
     expect(screen.getByLabelText('Title')).toHaveProperty(
       'value',
       'Saved title',
@@ -235,41 +521,35 @@ describe('ReportPage: drafts', () => {
       true,
     );
     expect(screen.getAllByText('Not included')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Create issue' })).toBeTruthy();
   });
 
   it('saves the latest text after typing', async () => {
-    const { user, persist } = renderPage();
+    const { user, mocks } = renderPage();
 
     await user.type(screen.getByLabelText('Title'), 'Hi');
 
     await waitFor(() => {
-      expect(persist).toHaveBeenCalled();
+      expect(mocks.persist).toHaveBeenCalled();
     });
-    const saved = persist.mock.lastCall?.[0];
+    const saved = mocks.persist.mock.lastCall?.[0];
     expect(saved?.draftId).toBe(ID);
     expect(saved?.fields.title).toBe('Hi');
   });
 
   it('saves straight away when the tab is hidden', async () => {
-    const { user, persist } = renderPage();
+    const { user, mocks } = renderPage();
     await user.type(screen.getByLabelText('Title'), 'X');
-    persist.mockClear();
+    mocks.persist.mockClear();
 
     window.dispatchEvent(new Event('pagehide'));
 
-    expect(persist).toHaveBeenCalledTimes(1);
+    expect(mocks.persist).toHaveBeenCalledTimes(1);
   });
 
   it('shows a warning when saving fails', async () => {
-    const persist = vi.fn(() => Promise.reject(new Error('quota')));
-    const user = userEvent.setup();
-    render(
-      <ReportPage
-        draft={testDraft()}
-        initialForm={emptyDraftForm(ID)}
-        persist={persist}
-      />,
-    );
+    const { user, mocks } = renderPage();
+    mocks.persist.mockImplementation(() => Promise.reject(new Error('quota')));
 
     await user.type(screen.getByLabelText('Title'), 'X');
 

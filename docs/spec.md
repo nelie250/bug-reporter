@@ -57,6 +57,12 @@ page's own code. Keep the latest 20 errors and limit their length.
 - Never collect input values, cookies, storage contents or request bodies.
 - The screenshot may show private data, so the tester always sees it first and
   can remove it.
+- The extension remembers which GitHub repository was used for each site
+  (its origin, such as `https://shop.example`) in `storage.local`, so the
+  mapping stays after Chrome restarts. It keeps the 100 most recent sites. No
+  report text, screenshot or GitHub account data is stored there.
+- Report drafts live in `storage.session` and are deleted when Chrome closes,
+  when the tester discards the report, or when a new element is picked.
 
 ## Milestones
 
@@ -88,10 +94,10 @@ Strict TypeScript, Vitest, lint, and a popup with one button.
 
 ### M4: GitHub issue
 
-- [ ] The tester saves an `owner/repository` for each site.
-- [ ] Opens a correct Markdown issue. Page text cannot break the formatting.
-- [ ] Long reports are shortened with a visible note.
-- [ ] If copying the screenshot fails, the tester can download it.
+- [x] The tester saves an `owner/repository` for each site.
+- [x] Opens a correct Markdown issue. Page text cannot break the formatting.
+- [x] Long reports are shortened with a visible note.
+- [x] If copying the screenshot fails, the tester can download it.
 
 ### M5: Console errors
 
@@ -113,6 +119,13 @@ Strict TypeScript, Vitest, lint, and a popup with one button.
 - Picking does not work on pages with an open native modal dialog (`<dialog>`
   opened with `showModal()`), because the dialog sits in the browser's top
   layer above the overlay.
+- Repositories that turn off blank issues, or that only offer issue forms, may
+  ignore the `?body=` in the link. The tester then sees an empty form or a
+  template chooser and has to copy the text from the report tab by hand.
+- The site-to-repository mapping is stored in `storage.local` (see Privacy).
+  It is not synced between devices.
+- Drafts do not survive a browser crash or restart, because `storage.session`
+  is cleared then.
 
 ## Not in v1
 

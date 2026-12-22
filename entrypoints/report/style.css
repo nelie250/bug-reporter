@@ -227,10 +227,55 @@ button {
   cursor: pointer;
 }
 
-.ready {
-  margin-top: 0.75rem;
-  color: #166534;
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+button.secondary {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+}
+
+.buttons,
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.confirm {
+  margin-top: 1rem;
+}
+
+.confirm p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.download {
+  color: var(--accent);
   font-weight: 600;
+}
+
+.download.highlight {
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--warning);
+  border-radius: 6px;
+  color: var(--warning);
+}
+
+.result {
+  margin: 0 0 1.5rem;
+  padding: 1rem;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+}
+
+.result h2 {
+  margin-top: 0;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -242,9 +287,10 @@ button {
     --error: #fca5a5;
     --warning: #fcd34d;
     --focus: #93c5fd;
+    --accent: #2563eb;
   }
 
-  .ready {
-    color: #86efac;
+  .download {
+    color: var(--focus);
   }
 }

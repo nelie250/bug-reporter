@@ -7,6 +7,7 @@ import {
   DraftSchema,
   MAX_SCREENSHOT_CHARS,
   readDraftId,
+  screenshotFileName,
   STORAGE_SESSION_QUOTA_BYTES,
   type Draft,
 } from './draft.ts';
@@ -110,5 +111,16 @@ describe('captureDelayMs', () => {
     expect(captureDelayMs(1000, 1100)).toBe(450);
     expect(captureDelayMs(1000, 1550)).toBe(0);
     expect(captureDelayMs(1000, 5000)).toBe(0);
+  });
+});
+
+describe('screenshotFileName', () => {
+  it('matches the image type', () => {
+    expect(screenshotFileName('data:image/png;base64,AAAA')).toBe(
+      'bug-screenshot.png',
+    );
+    expect(screenshotFileName('data:image/jpeg;base64,AAAA')).toBe(
+      'bug-screenshot.jpg',
+    );
   });
 });

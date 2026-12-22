@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DraftFormSchema,
+  completeFields,
   emptyDraftForm,
   emptyFields,
   loadDraftForm,
   MAX_TEXT_LENGTH,
   MAX_TITLE_LENGTH,
   orderedErrors,
+  prefillRepo,
   setIncluded,
   validateReport,
   type ReportFields,
@@ -18,6 +20,7 @@ const OTHER_ID = '223e4567-e89b-42d3-a456-426614174000';
 
 function validFields(): ReportFields {
   return {
+    repo: 'octo-org/shop',
     title: 'Save button does nothing',
     steps: '1. Open the cart\n2. Click Save',
     expected: 'The cart is saved',
@@ -33,6 +36,7 @@ describe('validateReport', () => {
 
   it('reports every missing field with its own message', () => {
     expect(validateReport(emptyFields())).toEqual({
+      repo: 'Enter the GitHub repository as owner/repository, for example octo-org/shop.',
       title: 'Enter a title.',
       steps: 'Describe the steps to reproduce the bug.',
       expected: 'Describe what you expected to happen.',
@@ -72,6 +76,26 @@ describe('validateReport', () => {
     },
   );
 
+  it.each([
+    ['octo-org', /owner\/repository/],
+    ['octo-org/shop/issues', /owner\/repository/],
+    ['-octo/shop', /owner can only use/],
+    ['octo-org/sh op', /repository name can only use/],
+  ])('rejects the repository %j', (repo, message) => {
+    const errors = validateReport({ ...validFields(), repo });
+    expect(Object.keys(errors)).toEqual(['repo']);
+    expect(errors.repo).toMatch(message);
+  });
+
+  it('accepts a pasted GitHub URL as the repository', () => {
+    expect(
+      validateReport({
+        ...validFields(),
+        repo: 'https://github.com/octo-org/shop.git',
+      }),
+    ).toEqual({});
+  });
+
   it('measures length after trimming surrounding spaces', () => {
     expect(
       validateReport({
@@ -102,6 +126,7 @@ describe('DraftFormSchema', () => {
       draftId: ID,
       fields: { ...validFields(), steps: 'a'.repeat(MAX_TEXT_LENGTH + 10) },
       excluded: ['screenshot', 'pageUrl'],
+      issueOpenedAt: 1_700_000_000_000,
     };
     expect(DraftFormSchema.safeParse(form).success).toBe(true);
   });
@@ -119,11 +144,18 @@ describe('DraftFormSchema', () => {
       { fields: { ...validFields(), steps: 'a'.repeat(60_000) } },
     ],
     ['too many excluded keys', { excluded: Array(20).fill('pageUrl') }],
+    ['a negative issueOpenedAt', { issueOpenedAt: -1 }],
+    ['a text issueOpenedAt', { issueOpenedAt: 'yesterday' }],
+    [
+      'a huge repository',
+      { fields: { ...validFields(), repo: 'a'.repeat(301) } },
+    ],
   ])('rejects %s', (_label, change) => {
     const form = {
       draftId: ID,
       fields: validFields(),
       excluded: [],
+      issueOpenedAt: null,
       ...change,
     };
     expect(DraftFormSchema.safeParse(form).success).toBe(false);
@@ -132,8 +164,61 @@ describe('DraftFormSchema', () => {
 
 describe('loadDraftForm', () => {
   it('restores a saved form for the same capture', () => {
-    const saved = { draftId: ID, fields: validFields(), excluded: ['role'] };
+    const saved = {
+      draftId: ID,
+      fields: validFields(),
+      excluded: ['role'],
+      issueOpenedAt: 5,
+    };
     expect(loadDraftForm(saved, ID)).toEqual(saved);
+  });
+
+  it('loads a draft saved by M3, without repo or issueOpenedAt', () => {
+    // The exact shape M3 wrote to storage.session.
+    const m3Draft: unknown = {
+      draftId: ID,
+      fields: {
+        title: 'Save fails',
+        steps: 'Click Save',
+        expected: 'Saved',
+        actual: 'Nothing',
+        severity: 'medium',
+      },
+      excluded: ['screenshot'],
+    };
+
+    expect(loadDraftForm(m3Draft, ID)).toEqual({
+      draftId: ID,
+      fields: {
+        repo: '',
+        title: 'Save fails',
+        steps: 'Click Save',
+        expected: 'Saved',
+        actual: 'Nothing',
+        severity: 'medium',
+      },
+      excluded: ['screenshot'],
+      issueOpenedAt: null,
+    });
+  });
+
+  it('still rejects an M3 draft with a broken field', () => {
+    const broken: unknown = {
+      draftId: ID,
+      fields: { ...emptyFields(), repo: undefined, severity: 'urgent' },
+      excluded: [],
+    };
+    expect(loadDraftForm(broken, ID)).toEqual(emptyDraftForm(ID));
+  });
+
+  it('keeps an explicit null issueOpenedAt and a saved repo', () => {
+    const saved = {
+      draftId: ID,
+      fields: validFields(),
+      excluded: [],
+      issueOpenedAt: null,
+    };
+    expect(loadDraftForm(saved, ID).fields.repo).toBe('octo-org/shop');
   });
 
   it('removes duplicate excluded keys', () => {
@@ -141,12 +226,18 @@ describe('loadDraftForm', () => {
       draftId: ID,
       fields: validFields(),
       excluded: ['role', 'role', 'screenshot'],
+      issueOpenedAt: null,
     };
     expect(loadDraftForm(saved, ID).excluded).toEqual(['role', 'screenshot']);
   });
 
   it('starts fresh when the saved form belongs to another capture', () => {
-    const saved = { draftId: OTHER_ID, fields: validFields(), excluded: [] };
+    const saved = {
+      draftId: OTHER_ID,
+      fields: validFields(),
+      excluded: [],
+      issueOpenedAt: null,
+    };
     expect(loadDraftForm(saved, ID)).toEqual(emptyDraftForm(ID));
   });
 
@@ -171,5 +262,35 @@ describe('setIncluded', () => {
 
   it('leaves other keys alone', () => {
     expect(setIncluded(['role', 'tag'], 'role', true)).toEqual(['tag']);
+  });
+});
+
+describe('completeFields', () => {
+  it('returns the fields with a known severity when valid', () => {
+    expect(completeFields(validFields())).toEqual(validFields());
+  });
+
+  it('returns null while any field is invalid', () => {
+    expect(completeFields({ ...validFields(), severity: '' })).toBeNull();
+    expect(completeFields({ ...validFields(), repo: 'nope' })).toBeNull();
+    expect(completeFields(emptyFields())).toBeNull();
+  });
+});
+
+describe('prefillRepo', () => {
+  it('fills an empty repository with the remembered one', () => {
+    const form = prefillRepo(emptyDraftForm(ID), 'octo-org/shop');
+    expect(form.fields.repo).toBe('octo-org/shop');
+  });
+
+  it('keeps what the tester typed, even if it is invalid', () => {
+    const typed = emptyDraftForm(ID);
+    typed.fields.repo = 'octo';
+    expect(prefillRepo(typed, 'octo-org/shop').fields.repo).toBe('octo');
+  });
+
+  it('changes nothing when no repository is remembered', () => {
+    const form = emptyDraftForm(ID);
+    expect(prefillRepo(form, null)).toBe(form);
   });
 });

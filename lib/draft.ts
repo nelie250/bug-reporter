@@ -81,3 +81,10 @@ export function captureDelayMs(
 
   return Math.max(0, lastCaptureAt + minIntervalMs - now);
 }
+
+/** A download file name matching the screenshot's image type. */
+export function screenshotFileName(dataUrl: string): string {
+  return dataUrl.startsWith('data:image/jpeg')
+    ? 'bug-screenshot.jpg'
+    : 'bug-screenshot.png';
+}

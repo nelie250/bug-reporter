@@ -2,6 +2,7 @@ import { z } from 'zod/mini';
 
 import { EXCLUDABLE_KEYS, type ExcludableKey } from './detail-rows.ts';
 import { DraftIdSchema } from './draft.ts';
+import { parseRepo } from './github.ts';
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const;
 
@@ -28,7 +29,15 @@ const MAX_STORED_LENGTH = 50_000;
 
 const storedText = z.string().check(z.maxLength(MAX_STORED_LENGTH));
 
+/*
+ * Compatibility: drafts saved by an older version must still load. A field
+ * added after M3 gets a default, so a missing value is filled in instead of
+ * the whole draft being thrown away.
+ *
+ * Added in M4: `fields.repo` (default '') and `issueOpenedAt` (default null).
+ */
 export const ReportFieldsSchema = z.strictObject({
+  repo: z._default(z.string().check(z.maxLength(300)), ''),
   title: storedText,
   steps: storedText,
   expected: storedText,
@@ -42,6 +51,7 @@ export type FieldName = keyof ReportFields;
 
 /** Order used for the form and for the error summary. */
 export const FIELD_ORDER: readonly FieldName[] = [
+  'repo',
   'title',
   'steps',
   'expected',
@@ -50,6 +60,7 @@ export const FIELD_ORDER: readonly FieldName[] = [
 ];
 
 export const FIELD_LABELS: Record<FieldName, string> = {
+  repo: 'GitHub repository',
   title: 'Title',
   steps: 'Steps to reproduce',
   expected: 'Expected result',
@@ -63,16 +74,28 @@ export const DraftFormSchema = z.strictObject({
   excluded: z
     .array(z.enum(EXCLUDABLE_KEYS))
     .check(z.maxLength(EXCLUDABLE_KEYS.length)),
+  /** When a GitHub issue tab was last opened for this report, or null. */
+  issueOpenedAt: z._default(
+    z.nullable(z.number().check(z.nonnegative())),
+    null,
+  ),
 });
 
 export type DraftForm = z.infer<typeof DraftFormSchema>;
 
 export function emptyFields(): ReportFields {
-  return { title: '', steps: '', expected: '', actual: '', severity: '' };
+  return {
+    repo: '',
+    title: '',
+    steps: '',
+    expected: '',
+    actual: '',
+    severity: '',
+  };
 }
 
 export function emptyDraftForm(draftId: string): DraftForm {
-  return { draftId, fields: emptyFields(), excluded: [] };
+  return { draftId, fields: emptyFields(), excluded: [], issueOpenedAt: null };
 }
 
 /**
@@ -88,9 +111,23 @@ export function loadDraftForm(raw: unknown, draftId: string): DraftForm {
   return { ...parsed.data, excluded: unique(parsed.data.excluded) };
 }
 
+/**
+ * Fills in the repository remembered for the reported site, unless the
+ * tester already typed one (even one that is still invalid).
+ */
+export function prefillRepo(
+  form: DraftForm,
+  remembered: string | null,
+): DraftForm {
+  if (form.fields.repo !== '' || !remembered) {
+    return form;
+  }
+  return { ...form, fields: { ...form.fields, repo: remembered } };
+}
+
 export type FieldErrors = Partial<Record<FieldName, string>>;
 
-const MISSING: Record<FieldName, string> = {
+const MISSING: Record<Exclude<FieldName, 'repo'>, string> = {
   title: 'Enter a title.',
   steps: 'Describe the steps to reproduce the bug.',
   expected: 'Describe what you expected to happen.',
@@ -98,7 +135,7 @@ const MISSING: Record<FieldName, string> = {
   severity: 'Choose a severity.',
 };
 
-const TEXT_LIMITS: Record<Exclude<FieldName, 'severity'>, number> = {
+const TEXT_LIMITS: Record<'title' | 'steps' | 'expected' | 'actual', number> = {
   title: MAX_TITLE_LENGTH,
   steps: MAX_TEXT_LENGTH,
   expected: MAX_TEXT_LENGTH,
@@ -129,7 +166,23 @@ export function validateReport(fields: ReportFields): FieldErrors {
     errors.severity = MISSING.severity;
   }
 
+  const repo = parseRepo(fields.repo);
+  if (!repo.ok) {
+    errors.repo = repo.error;
+  }
+
   return errors;
+}
+
+/** The fields with a known severity, or null while the report is invalid. */
+export function completeFields(
+  fields: ReportFields,
+): (ReportFields & { severity: Severity }) | null {
+  const { severity } = fields;
+  if (Object.keys(validateReport(fields)).length > 0 || severity === '') {
+    return null;
+  }
+  return { ...fields, severity };
 }
 
 /** Errors in form order, for the summary at the top of the form. */
