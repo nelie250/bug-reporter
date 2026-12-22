@@ -284,6 +284,7 @@ afterEach(() => {
 
   document.body.innerHTML = '';
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('findPickerTarget', () => {
@@ -452,10 +453,14 @@ describe('startPicker', () => {
     session.stop();
   });
 
-  it('selects on click, not pointerdown, and does not trigger page click handlers', () => {
-    const { hitTest } = setupTarget();
-    const pageClick = vi.fn();
-    document.addEventListener('click', pageClick);
+  it('selects on click, not pointerdown, and blocks page click handlers in both phases', () => {
+    const { target, hitTest } = setupTarget();
+    const pageBubbleClick = vi.fn();
+    const pageCaptureClick = vi.fn();
+    const targetClick = vi.fn();
+    document.addEventListener('click', pageBubbleClick);
+    document.addEventListener('click', pageCaptureClick, true);
+    target.addEventListener('click', targetClick);
 
     startTrackedPicker({ doc: document, win: window, hitTest });
     const host = singleHost('picker');
@@ -468,12 +473,108 @@ describe('startPicker', () => {
 
     expect(click.defaultPrevented).toBe(true);
     expect(hosts('picker')).toHaveLength(0);
-    expect(pageClick).not.toHaveBeenCalled();
+    expect(pageBubbleClick).not.toHaveBeenCalled();
+    expect(pageCaptureClick).not.toHaveBeenCalled();
+    expect(targetClick).not.toHaveBeenCalled();
 
     const result = singleHost('result');
     expect(toastOf(result).textContent).toBe('Selected: #target');
 
-    document.removeEventListener('click', pageClick);
+    document.removeEventListener('click', pageBubbleClick);
+    document.removeEventListener('click', pageCaptureClick, true);
+    target.removeEventListener('click', targetClick);
+  });
+
+  it('blocks keyboard activation and focus changes while picking, but still cancels on Escape', () => {
+    const { target, hitTest } = setupTarget();
+    const pageKeyDown = vi.fn();
+    const pageKeyUp = vi.fn();
+    const pagePointerDown = vi.fn();
+    const pageMouseDown = vi.fn();
+
+    target.addEventListener('keydown', pageKeyDown);
+    target.addEventListener('keyup', pageKeyUp);
+    document.addEventListener('keydown', pageKeyDown);
+    document.addEventListener('keyup', pageKeyUp);
+    document.addEventListener('pointerdown', pagePointerDown, true);
+    document.addEventListener('mousedown', pageMouseDown, true);
+    target.addEventListener('pointerdown', pagePointerDown);
+    target.addEventListener('mousedown', pageMouseDown);
+
+    target.focus();
+    expect(document.activeElement).toBe(target);
+
+    startTrackedPicker({ doc: document, win: window, hitTest });
+    const host = singleHost('picker');
+    expect(document.activeElement).toBe(target);
+
+    const enterDown = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(enterDown);
+    expect(enterDown.defaultPrevented).toBe(true);
+
+    const spaceDown = new KeyboardEvent('keydown', {
+      key: ' ',
+      code: 'Space',
+      bubbles: true,
+      cancelable: true,
+    });
+    const spaceUp = new KeyboardEvent('keyup', {
+      key: ' ',
+      code: 'Space',
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(spaceDown);
+    target.dispatchEvent(spaceUp);
+    expect(spaceDown.defaultPrevented).toBe(true);
+    expect(spaceUp.defaultPrevented).toBe(true);
+
+    const pointerDown = mouseEvent('pointerdown', 15, 25);
+    const mouseDown = mouseEvent('mousedown', 15, 25);
+    host.dispatchEvent(pointerDown);
+    host.dispatchEvent(mouseDown);
+    expect(pointerDown.defaultPrevented).toBe(true);
+    expect(mouseDown.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(target);
+
+    expect(pageKeyDown).not.toHaveBeenCalled();
+    expect(pageKeyUp).not.toHaveBeenCalled();
+    expect(pagePointerDown).not.toHaveBeenCalled();
+    expect(pageMouseDown).not.toHaveBeenCalled();
+
+    const escape = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      code: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(hosts()).toHaveLength(0);
+
+    const enterAfterEscape = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(enterAfterEscape);
+    expect(enterAfterEscape.defaultPrevented).toBe(false);
+    expect(pageKeyDown).toHaveBeenCalled();
+
+    target.removeEventListener('keydown', pageKeyDown);
+    target.removeEventListener('keyup', pageKeyUp);
+    document.removeEventListener('keydown', pageKeyDown);
+    document.removeEventListener('keyup', pageKeyUp);
+    document.removeEventListener('pointerdown', pagePointerDown, true);
+    document.removeEventListener('mousedown', pageMouseDown, true);
+    target.removeEventListener('pointerdown', pagePointerDown);
+    target.removeEventListener('mousedown', pageMouseDown);
   });
 
   it('selects a disabled control that has pointer-events none', () => {
@@ -525,23 +626,113 @@ describe('startPicker', () => {
 
   it('cancels on Escape and removes every listener and host', () => {
     const { hitTest } = setupTarget();
+    const pagePointerMove = vi.fn();
+    const pageClick = vi.fn();
+    const pageKeyDown = vi.fn();
+    document.addEventListener('pointermove', pagePointerMove);
+    document.addEventListener('click', pageClick);
+    document.addEventListener('keydown', pageKeyDown);
+
     startManagedPicker(window, { doc: document, hitTest });
-    singleHost('picker');
+    const host = singleHost('picker');
+    dispatchPointerMove(host, 15, 25);
+    expect(frames.pending()).toBe(1);
 
     const escape = dispatchEscape(document);
 
     expect(escape.defaultPrevented).toBe(true);
     expect(hosts()).toHaveLength(0);
     expect(window.__bugReporterPicker).toBeUndefined();
-
-    dispatchPointerMove(document.body, 15, 25);
     expect(frames.pending()).toBe(0);
 
-    dispatchClick(document.body, 15, 25);
+    const moveAfterEscape = dispatchPointerMove(document.body, 15, 25);
+    expect(moveAfterEscape.defaultPrevented).toBe(false);
+    expect(pagePointerMove).toHaveBeenCalledTimes(1);
+    expect(frames.pending()).toBe(0);
+
+    const clickAfterEscape = dispatchClick(document.body, 15, 25);
+    expect(clickAfterEscape.defaultPrevented).toBe(false);
+    expect(pageClick).toHaveBeenCalledTimes(1);
     expect(hosts('result')).toHaveLength(0);
+
+    const enterAfterEscape = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(enterAfterEscape);
+    expect(enterAfterEscape.defaultPrevented).toBe(false);
+    expect(pageKeyDown).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event('resize'));
+    document.dispatchEvent(new Event('scroll'));
+    expect(frames.pending()).toBe(0);
 
     const laterEscape = dispatchEscape(document);
     expect(laterEscape.defaultPrevented).toBe(false);
+
+    document.removeEventListener('pointermove', pagePointerMove);
+    document.removeEventListener('click', pageClick);
+    document.removeEventListener('keydown', pageKeyDown);
+  });
+
+  it('observes hovered elements and disconnects on stop', () => {
+    class FakeResizeObserver implements ResizeObserver {
+      static instances: FakeResizeObserver[] = [];
+      observed: Element[] = [];
+      disconnected = false;
+      private readonly callback: ResizeObserverCallback;
+
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+        FakeResizeObserver.instances.push(this);
+      }
+
+      observe(target: Element): void {
+        this.observed.push(target);
+      }
+
+      unobserve(target: Element): void {
+        this.observed = this.observed.filter((item) => item !== target);
+      }
+
+      disconnect(): void {
+        this.disconnected = true;
+      }
+
+      trigger(): void {
+        this.callback([], this);
+      }
+    }
+
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const { target, hitTest } = setupTarget();
+    const session = startTrackedPicker({
+      doc: document,
+      win: window,
+      hitTest,
+    });
+    const host = singleHost('picker');
+
+    dispatchPointerMove(host, 15, 25);
+    frames.flush();
+
+    const observer = FakeResizeObserver.instances[0];
+    expect(observer).toBeDefined();
+    if (!observer) {
+      throw new Error('Expected ResizeObserver');
+    }
+
+    expect(observer.observed).toEqual([target]);
+    setRect(target, 10, 70, 100, 30);
+    observer.trigger();
+    expect(frames.pending()).toBe(1);
+    frames.flush();
+    expect(highlightOf(host).style.top).toBe('70px');
+
+    session.stop();
+    expect(observer.disconnected).toBe(true);
   });
 
   it('scrolls the nearest scrollable ancestor that can move in the wheel direction', () => {
@@ -699,6 +890,23 @@ describe('startManagedPicker and result ownership', () => {
     expect(clearSpy).toHaveBeenCalledWith(timerId);
     expect(hosts()).toHaveLength(0);
     expect(window.__bugReporterPicker).toBeUndefined();
+
+    const pageKeyDown = vi.fn();
+    document.addEventListener('keydown', pageKeyDown);
+    const enterAfterEscape = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(enterAfterEscape);
+    expect(enterAfterEscape.defaultPrevented).toBe(false);
+    expect(pageKeyDown).toHaveBeenCalledTimes(1);
+
+    const laterEscape = dispatchEscape(document);
+    expect(laterEscape.defaultPrevented).toBe(false);
+    expect(pageKeyDown).toHaveBeenCalledTimes(2);
+    document.removeEventListener('keydown', pageKeyDown);
   });
 
   it('auto-removes the result message and clears the active session', async () => {

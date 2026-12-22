@@ -77,6 +77,10 @@ export function startManagedPicker(
 const DISABLED_CONTROL_SELECTOR = ':disabled, [aria-disabled="true"]';
 const RESULT_DURATION_MS = 4000;
 
+function isActivationKey(event: KeyboardEvent): boolean {
+  return event.key === 'Enter' || event.key === ' ' || event.code === 'Space';
+}
+
 const PICKER_CSS = `
   .highlight {
     position: fixed;
@@ -141,6 +145,16 @@ export function startPicker(options: PickerOptions = {}): PickerSession {
   let resultTimer: number | null = null;
   let resizeObserver: ResizeObserver | null = null;
   let onEndCalled = false;
+
+  const stopEvent = (event: Event): void => {
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+  };
+
+  const blockEvent = (event: Event): void => {
+    event.preventDefault();
+    stopEvent(event);
+  };
 
   const hasRaf = typeof win.requestAnimationFrame === 'function';
 
@@ -300,8 +314,7 @@ export function startPicker(options: PickerOptions = {}): PickerSession {
           return;
         }
 
-        event.preventDefault();
-        event.stopPropagation();
+        blockEvent(event);
         finish();
       },
       { capture: true, signal: abort.signal },
@@ -335,25 +348,38 @@ export function startPicker(options: PickerOptions = {}): PickerSession {
 
   const signal = pickerAbort.signal;
 
-  const stopPropagationOnly = (event: Event): void => {
-    event.stopPropagation();
-  };
-
-  const preventDefaultAndPropagate = (event: Event): void => {
-    event.preventDefault();
-    event.stopPropagation();
-  };
-
   win.addEventListener(
     'keydown',
     (event) => {
-      if (event.key !== 'Escape') {
+      if (event.key === 'Escape') {
+        blockEvent(event);
+        finish();
         return;
       }
 
-      event.preventDefault();
-      event.stopPropagation();
-      finish();
+      if (isActivationKey(event)) {
+        blockEvent(event);
+      }
+    },
+    { capture: true, signal },
+  );
+
+  win.addEventListener(
+    'keyup',
+    (event) => {
+      if (isActivationKey(event)) {
+        blockEvent(event);
+      }
+    },
+    { capture: true, signal },
+  );
+
+  win.addEventListener(
+    'keypress',
+    (event) => {
+      if (isActivationKey(event)) {
+        blockEvent(event);
+      }
     },
     { capture: true, signal },
   );
@@ -365,28 +391,27 @@ export function startPicker(options: PickerOptions = {}): PickerSession {
     signal,
   });
 
-  host.addEventListener(
+  win.addEventListener(
     'pointermove',
     (event) => {
-      event.stopPropagation();
+      stopEvent(event);
       lastPointer = { x: event.clientX, y: event.clientY };
       scheduleUpdate();
     },
-    { signal },
+    { capture: true, signal },
   );
 
-  host.addEventListener('pointerdown', stopPropagationOnly, { signal });
-  host.addEventListener('mousedown', stopPropagationOnly, { signal });
-  host.addEventListener('pointerup', stopPropagationOnly, { signal });
-  host.addEventListener('mouseup', stopPropagationOnly, { signal });
-  host.addEventListener('auxclick', preventDefaultAndPropagate, { signal });
-  host.addEventListener('contextmenu', preventDefaultAndPropagate, { signal });
+  win.addEventListener('pointerdown', blockEvent, { capture: true, signal });
+  win.addEventListener('mousedown', blockEvent, { capture: true, signal });
+  win.addEventListener('pointerup', stopEvent, { capture: true, signal });
+  win.addEventListener('mouseup', stopEvent, { capture: true, signal });
+  win.addEventListener('auxclick', blockEvent, { capture: true, signal });
+  win.addEventListener('contextmenu', blockEvent, { capture: true, signal });
 
-  host.addEventListener(
+  win.addEventListener(
     'click',
     (event) => {
-      event.preventDefault();
-      event.stopPropagation();
+      blockEvent(event);
 
       if (event.button !== 0) {
         return;
@@ -412,10 +437,10 @@ export function startPicker(options: PickerOptions = {}): PickerSession {
           : 'Unable to create a selector for this element.',
       );
     },
-    { signal },
+    { capture: true, signal },
   );
 
-  host.addEventListener(
+  win.addEventListener(
     'wheel',
     (event) => {
       const hit = findHitElement(hitTest, event.clientX, event.clientY, host);
@@ -435,8 +460,7 @@ export function startPicker(options: PickerOptions = {}): PickerSession {
         return;
       }
 
-      event.preventDefault();
-      event.stopPropagation();
+      blockEvent(event);
 
       const style = win.getComputedStyle(scrollable);
       if (allowsScrollOverflow(style.overflowX)) {
@@ -448,7 +472,7 @@ export function startPicker(options: PickerOptions = {}): PickerSession {
 
       scheduleUpdate();
     },
-    { passive: false, signal },
+    { capture: true, passive: false, signal },
   );
 
   return { stop: finish };

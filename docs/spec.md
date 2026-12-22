@@ -68,11 +68,11 @@ Strict TypeScript, Vitest, lint, and a popup with one button.
 
 ### M1: Element picker
 
-- [ ] Hover outlines the element under the pointer, including after scrolling.
-- [ ] Click selects it without triggering the page's own click action.
-- [ ] Escape cancels and removes every trace from the page.
-- [ ] Page CSS cannot break the overlay (use a shadow root).
-- [ ] Selector generation is in `lib/` and tested, including duplicate elements.
+- [x] Hover outlines the element under the pointer, including after scrolling.
+- [x] Click selects it without triggering the page's own click action.
+- [x] Escape cancels and removes every trace from the page.
+- [x] Page CSS cannot break the overlay (use a shadow root).
+- [x] Selector generation is in `lib/` and tested, including duplicate elements.
 
 ### M2: Screenshot and details
 
