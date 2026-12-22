@@ -43,6 +43,8 @@ export interface CaptureDeps {
     rect: Rect,
   ): Promise<MarkedScreenshot>;
   saveDraft(draft: Draft): Promise<void>;
+  /** Removes the previous report's form text, so a new capture starts fresh. */
+  clearDraftForm(): Promise<void>;
   openReport(
     draftId: string,
     openerTabId: number,
@@ -168,6 +170,10 @@ export function createCaptureHandler(deps: CaptureDeps) {
           'Could not keep the screenshot in temporary storage, probably because it is too large. Make the browser window smaller and try again.',
         );
       }
+
+      // Best effort: a leftover form is ignored anyway, because its draft id
+      // no longer matches the new capture.
+      await deps.clearDraftForm().catch(() => undefined);
 
       try {
         await deps.openReport(draft.id, sender.tabId, sender.tabIndex + 1);

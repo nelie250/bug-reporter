@@ -138,13 +138,22 @@ reliable.
 
 ## Open questions
 
-- Should the report tab open next to the active tab or replace it?
-- Which data should be handed off through `storage.session` versus a runtime
-  message?
-- How long should drafts live, and should they be cleared after an issue is
-  created?
 - After v1, should the side panel be offered as an alternative for testers who
   want the page visible?
+
+## Resolved questions
+
+- **Where the report tab opens (M2):** next to the tab being reported, as a new
+  tab. The page stays open so the tester can go back to it.
+- **How data reaches the report tab (M2, M3):** through `storage.session`. The
+  background stores the capture (screenshot and details) under `draft`, and the
+  report tab receives only the draft id in its URL. The tester's text and
+  include/exclude choices are saved separately under `draftForm`, so the large
+  screenshot is not rewritten on every keystroke.
+- **How long drafts live (M3):** until Chrome closes, because `storage.session`
+  is cleared then. There is one draft at a time: a new capture replaces the
+  previous one and clears its form. Whether to clear the draft after the issue
+  is created is decided in M4.
 
 ## References
 

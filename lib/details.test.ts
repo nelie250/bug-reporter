@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { detailRows } from './detail-rows.ts';
+import { DETAIL_KEYS, detailRows } from './detail-rows.ts';
 import {
   buildTechnicalDetails,
   parseUserAgent,
@@ -89,6 +89,19 @@ describe('buildTechnicalDetails', () => {
 });
 
 describe('detailRows', () => {
+  it('gives every row a unique key from DETAIL_KEYS, in order', () => {
+    const details = buildTechnicalDetails(
+      validMessage(),
+      CHROME_WINDOWS,
+      new Date(0),
+    );
+    if (!details) {
+      throw new Error('Expected details');
+    }
+
+    expect(detailRows(details).map((row) => row.key)).toEqual([...DETAIL_KEYS]);
+  });
+
   it('lists every detail as plain text, without interpreting markup', () => {
     const message = validMessage();
     message.element.selector = '[data-x="<img src=x onerror=alert(1)>"]';

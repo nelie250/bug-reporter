@@ -82,9 +82,9 @@ Strict TypeScript, Vitest, lint, and a popup with one button.
 
 ### M3: Report form
 
-- [ ] Required fields, keyboard access and useful error messages.
-- [ ] A draft survives closing the form.
-- [ ] The tester can remove the screenshot or any technical detail.
+- [x] Required fields, keyboard access and useful error messages.
+- [x] A draft survives closing the form.
+- [x] The tester can remove the screenshot or any technical detail.
 
 ### M4: GitHub issue
 

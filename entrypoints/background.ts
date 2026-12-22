@@ -4,7 +4,7 @@ import {
   createCaptureHandler,
   type MarkedScreenshot,
 } from '@/lib/capture-flow.ts';
-import { DRAFT_STORAGE_KEY } from '@/lib/draft.ts';
+import { DRAFT_FORM_STORAGE_KEY, DRAFT_STORAGE_KEY } from '@/lib/draft.ts';
 import { computeMarkBox, drawMark } from '@/lib/mark.ts';
 import type { Rect, Size } from '@/lib/messages.ts';
 
@@ -24,6 +24,8 @@ export default defineBackground(() => {
     markScreenshot,
     saveDraft: (draft) =>
       browser.storage.session.set({ [DRAFT_STORAGE_KEY]: draft }),
+    clearDraftForm: () =>
+      browser.storage.session.remove(DRAFT_FORM_STORAGE_KEY),
     openReport: async (draftId, openerTabId, index) => {
       const url = `${browser.runtime.getURL('/report.html')}?id=${encodeURIComponent(draftId)}`;
       await browser.tabs.create({ url, openerTabId, index });

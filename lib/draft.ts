@@ -12,6 +12,8 @@ export const STORAGE_SESSION_QUOTA_BYTES = 10 * 1024 * 1024;
 export const MAX_SCREENSHOT_CHARS = 8 * 1024 * 1024;
 
 export const DRAFT_STORAGE_KEY = 'draft';
+/** The tester's form text and choices, saved separately as they type. */
+export const DRAFT_FORM_STORAGE_KEY = 'draftForm';
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

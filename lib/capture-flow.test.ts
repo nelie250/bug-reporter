@@ -55,6 +55,7 @@ function setup(overrides: Partial<CaptureDeps> = {}) {
       return Promise.resolve();
     }),
     openReport: vi.fn(() => Promise.resolve()),
+    clearDraftForm: vi.fn(() => Promise.resolve()),
   };
 
   const deps: CaptureDeps = {
@@ -290,6 +291,42 @@ describe('createCaptureHandler: captureVisibleTab failures', () => {
 });
 
 describe('createCaptureHandler: size and storage', () => {
+  it('clears the previous form after saving the new capture', async () => {
+    const order: string[] = [];
+    const { mocks, handle } = setup({
+      saveDraft: () => {
+        order.push('save');
+        return Promise.resolve();
+      },
+      clearDraftForm: () => {
+        order.push('clear');
+        return Promise.resolve();
+      },
+    });
+
+    expect(await handle(validMessage(), sender())).toEqual({ ok: true });
+    expect(order).toEqual(['save', 'clear']);
+    expect(mocks.openReport).toHaveBeenCalledTimes(1);
+  });
+
+  it('still opens the report when clearing the old form fails', async () => {
+    const { mocks, handle } = setup({
+      clearDraftForm: () => Promise.reject(new Error('storage busy')),
+    });
+
+    expect(await handle(validMessage(), sender())).toEqual({ ok: true });
+    expect(mocks.openReport).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not clear the old form when saving the capture fails', async () => {
+    const { mocks, handle } = setup({
+      saveDraft: () => Promise.reject(new Error('quota')),
+    });
+
+    await handle(validMessage(), sender());
+    expect(mocks.clearDraftForm).not.toHaveBeenCalled();
+  });
+
   it('falls back to JPEG when the PNG is too big', async () => {
     const bigPng = `data:image/png;base64,${'A'.repeat(MAX_SCREENSHOT_CHARS)}`;
     const { handle, saved } = setup({
