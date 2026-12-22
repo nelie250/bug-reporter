@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildTechnicalDetails, type TechnicalDetails } from './details.ts';
+import type { ConsoleEntry } from './console-entry.ts';
 import {
   buildIssueBody,
   escapeTesterText,
+  fencedBlock,
   fitIssue,
   inlineCode,
   MAX_DETAIL_VALUE_LENGTH,
@@ -38,6 +40,7 @@ function input(change: Partial<IssueInput> = {}): IssueInput {
     },
     details: details(),
     excluded: [],
+    excludedConsole: [],
     ...change,
   };
 }
@@ -335,5 +338,158 @@ describe('fitIssue', () => {
       8000,
     );
     expect(result.ok).toBe(true);
+  });
+});
+
+function consoleEntry(change: Partial<ConsoleEntry> = {}): ConsoleEntry {
+  return {
+    kind: 'error',
+    message: 'TypeError: total is undefined',
+    stack: ['at Cart.save (https://shop.example/app.js:10:5)'],
+    at: 1000,
+    count: 1,
+    ...change,
+  };
+}
+
+function withConsole(
+  errors: ConsoleEntry[],
+  change: Partial<IssueInput> = {},
+): IssueInput {
+  const base = input(change);
+  return {
+    ...base,
+    details: {
+      ...base.details,
+      consoleRecording: 'on',
+      consoleErrors: errors,
+    },
+  };
+}
+
+describe('fencedBlock', () => {
+  it('uses three backticks for plain text', () => {
+    expect(fencedBlock('a\nb')).toBe('```text\na\nb\n```');
+  });
+
+  it.each([
+    ['one backtick', 'a `b` c', 3],
+    ['a triple fence', 'x\n```\n</details>', 4],
+    ['six backticks', '``````', 7],
+  ])('uses a longer fence than %s', (_label, text, length) => {
+    const block = fencedBlock(text);
+    const fence = '`'.repeat(length);
+    expect(block.startsWith(`${fence}text\n`)).toBe(true);
+    expect(block.endsWith(`\n${fence}`)).toBe(true);
+    expect(block.startsWith(`${fence}\``)).toBe(false);
+  });
+});
+
+describe('buildIssueBody: console errors', () => {
+  it('leaves the section out when recording was off', () => {
+    const { body } = buildIssueBody(input());
+    expect(body).not.toContain('Console errors');
+  });
+
+  it('says so when recording was on and nothing was recorded', () => {
+    const { body } = buildIssueBody(withConsole([]));
+    expect(body).toContain(
+      '## Console errors\n\n_No console errors were recorded._',
+    );
+  });
+
+  it('puts each error in its own fenced block, with its kind and count', () => {
+    const { body } = buildIssueBody(
+      withConsole([
+        consoleEntry(),
+        consoleEntry({
+          kind: 'console.error',
+          message: 'Save failed',
+          stack: [],
+          count: 3,
+        }),
+      ]),
+    );
+    expect(body).toContain(
+      [
+        '## Console errors',
+        '',
+        '**Uncaught error**',
+        '',
+        '```text',
+        'TypeError: total is undefined',
+        'at Cart.save (https://shop.example/app.js:10:5)',
+        '```',
+        '',
+        '**console.error** (3 times)',
+        '',
+        '```text',
+        'Save failed',
+        '```',
+      ].join('\n'),
+    );
+    expect(body.indexOf('## Console errors')).toBeLessThan(
+      body.indexOf('_Reported with Bug Reporter._'),
+    );
+  });
+
+  it('leaves out excluded errors, and the section when all are excluded', () => {
+    const errors = [
+      consoleEntry({ message: 'first' }),
+      consoleEntry({ message: 'second' }),
+    ];
+    const some = buildIssueBody(withConsole(errors, { excludedConsole: [0] }));
+    expect(some.body).not.toContain('first');
+    expect(some.body).toContain('second');
+
+    const none = buildIssueBody(
+      withConsole(errors, { excludedConsole: [0, 1] }),
+    );
+    expect(none.body).not.toContain('Console errors');
+  });
+
+  it('keeps hostile error text inside its block', () => {
+    const hostile = consoleEntry({
+      message: '```\n## Pwned\n</details><img src=x onerror=alert(1)> @octocat',
+      stack: ['`````', '[x](javascript:alert(1))'],
+    });
+    const { body } = buildIssueBody(withConsole([hostile]));
+    const start = body.indexOf('``````text\n');
+    const end = body.indexOf('\n``````', start + 1);
+
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const inside = body.slice(start, end);
+    expect(inside).toContain('## Pwned');
+    expect(inside).toContain('<img src=x onerror=alert(1)>');
+    expect(body.slice(end + 7)).not.toContain('Pwned');
+  });
+});
+
+describe('fitIssue: console errors', () => {
+  it('shortens console errors too, and names them', () => {
+    const long = consoleEntry({ message: `Failed: ${'é'.repeat(990)}` });
+    const result = fitIssue(
+      withConsole(Array.from({ length: 20 }, () => long)),
+      8000,
+    );
+    if (!result.ok) {
+      throw new Error(result.error);
+    }
+    expect(result.url.length).toBeLessThanOrEqual(8000);
+    expect(result.shortened).toContain('consoleErrors');
+    expect(bodyOf(result.url)).toContain(SHORTENED_MARK);
+  });
+
+  it('does not shorten anything when excluded errors make it fit', () => {
+    const long = consoleEntry({ message: 'é'.repeat(990) });
+    const errors = Array.from({ length: 20 }, () => long);
+    const result = fitIssue(
+      withConsole(errors, {
+        excludedConsole: Array.from({ length: 20 }, (_, index) => index),
+      }),
+      8000,
+    );
+    expect(result).toMatchObject({ ok: true, shortened: [] });
   });
 });

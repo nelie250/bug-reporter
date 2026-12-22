@@ -4,7 +4,11 @@ import { createDebouncer, type Debouncer } from '@/lib/debounce.ts';
 import type { ExcludableKey } from '@/lib/detail-rows.ts';
 import { screenshotFileName, type Draft } from '@/lib/draft.ts';
 import { parseRepo, type RepoRef } from '@/lib/github.ts';
-import { fitIssue, type ShortenableField } from '@/lib/issue-markdown.ts';
+import {
+  fitIssue,
+  SHORTENED_LABELS,
+  type ShortenableField,
+} from '@/lib/issue-markdown.ts';
 import {
   completeFields,
   FIELD_LABELS,
@@ -166,6 +170,7 @@ export function ReportPage({ draft, initialForm, actions }: ReportPageProps) {
       fields,
       details: draft.details,
       excluded: form.excluded,
+      excludedConsole: form.excludedConsole,
     });
     if (!fit.ok) {
       fail(fit.error);
@@ -291,7 +296,9 @@ export function ReportPage({ draft, initialForm, actions }: ReportPageProps) {
           {result.shortened.length > 0 && (
             <p className="warning">
               To fit in a GitHub link,{' '}
-              {result.shortened.map((field) => FIELD_LABELS[field]).join(', ')}{' '}
+              {result.shortened
+                .map((field) => SHORTENED_LABELS[field])
+                .join(', ')}{' '}
               {result.shortened.length === 1 ? 'was' : 'were'} shortened. Copy
               the full text from this page into the issue.
             </p>

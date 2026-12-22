@@ -59,6 +59,31 @@ describe('parseUserAgent', () => {
 describe('buildTechnicalDetails', () => {
   const now = new Date('2026-12-22T10:00:00.000Z');
 
+  it('marks console recording as off by default', () => {
+    const details = buildTechnicalDetails(validMessage(), 'Chrome/143.0', now);
+    expect(details?.consoleRecording).toBe('off');
+    expect(details?.consoleErrors).toEqual([]);
+  });
+
+  it('keeps the console errors it is given', () => {
+    const errors = [
+      {
+        kind: 'error' as const,
+        message: 'boom',
+        stack: [],
+        at: 1,
+        count: 1,
+      },
+    ];
+    const details = buildTechnicalDetails(validMessage(), 'Chrome/143.0', now, {
+      recording: 'on',
+      errors,
+    });
+    expect(details?.consoleRecording).toBe('on');
+    expect(details?.consoleErrors).toEqual(errors);
+    expect(TechnicalDetailsSchema.safeParse(details).success).toBe(true);
+  });
+
   it('combines the message with browser facts and strips query and hash', () => {
     const details = buildTechnicalDetails(validMessage(), CHROME_WINDOWS, now);
 
@@ -77,6 +102,8 @@ describe('buildTechnicalDetails', () => {
         pagePosition: { x: 10, y: 420 },
       },
       capturedAt: '2026-12-22T10:00:00.000Z',
+      consoleRecording: 'off',
+      consoleErrors: [],
     });
     expect(TechnicalDetailsSchema.safeParse(details).success).toBe(true);
   });

@@ -1,5 +1,6 @@
 import { z } from 'zod/mini';
 
+import { MAX_CONSOLE_ENTRIES } from './console-entry.ts';
 import { EXCLUDABLE_KEYS, type ExcludableKey } from './detail-rows.ts';
 import { DraftIdSchema } from './draft.ts';
 import { parseRepo } from './github.ts';
@@ -35,6 +36,7 @@ const storedText = z.string().check(z.maxLength(MAX_STORED_LENGTH));
  * the whole draft being thrown away.
  *
  * Added in M4: `fields.repo` (default '') and `issueOpenedAt` (default null).
+ * Added in M5: `excludedConsole` (default []).
  */
 export const ReportFieldsSchema = z.strictObject({
   repo: z._default(z.string().check(z.maxLength(300)), ''),
@@ -79,6 +81,13 @@ export const DraftFormSchema = z.strictObject({
     z.nullable(z.number().check(z.nonnegative())),
     null,
   ),
+  /** Positions in `details.consoleErrors` the tester left out. */
+  excludedConsole: z._default(
+    z
+      .array(z.int().check(z.gte(0), z.lt(MAX_CONSOLE_ENTRIES)))
+      .check(z.maxLength(MAX_CONSOLE_ENTRIES)),
+    () => [],
+  ),
 });
 
 export type DraftForm = z.infer<typeof DraftFormSchema>;
@@ -95,7 +104,13 @@ export function emptyFields(): ReportFields {
 }
 
 export function emptyDraftForm(draftId: string): DraftForm {
-  return { draftId, fields: emptyFields(), excluded: [], issueOpenedAt: null };
+  return {
+    draftId,
+    fields: emptyFields(),
+    excluded: [],
+    issueOpenedAt: null,
+    excludedConsole: [],
+  };
 }
 
 /**
@@ -108,7 +123,11 @@ export function loadDraftForm(raw: unknown, draftId: string): DraftForm {
     return emptyDraftForm(draftId);
   }
 
-  return { ...parsed.data, excluded: unique(parsed.data.excluded) };
+  return {
+    ...parsed.data,
+    excluded: unique(parsed.data.excluded),
+    excludedConsole: unique(parsed.data.excludedConsole),
+  };
 }
 
 /**
@@ -203,6 +222,16 @@ export function setIncluded(
 ): ExcludableKey[] {
   const rest = excluded.filter((item) => item !== key);
   return included ? rest : [...rest, key];
+}
+
+/** Adds or removes a console error position from the excluded list. */
+export function setConsoleIncluded(
+  excluded: readonly number[],
+  index: number,
+  included: boolean,
+): number[] {
+  const rest = excluded.filter((item) => item !== index);
+  return included ? rest : [...rest, index].sort((a, b) => a - b);
 }
 
 function unique<T>(items: readonly T[]): T[] {

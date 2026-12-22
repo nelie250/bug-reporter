@@ -10,6 +10,7 @@ import {
   MAX_TITLE_LENGTH,
   orderedErrors,
   prefillRepo,
+  setConsoleIncluded,
   setIncluded,
   validateReport,
   type ReportFields,
@@ -146,6 +147,10 @@ describe('DraftFormSchema', () => {
     ['too many excluded keys', { excluded: Array(20).fill('pageUrl') }],
     ['a negative issueOpenedAt', { issueOpenedAt: -1 }],
     ['a text issueOpenedAt', { issueOpenedAt: 'yesterday' }],
+    ['a negative console position', { excludedConsole: [-1] }],
+    ['a console position past the buffer', { excludedConsole: [20] }],
+    ['a fractional console position', { excludedConsole: [1.5] }],
+    ['too many console positions', { excludedConsole: Array(21).fill(0) }],
     [
       'a huge repository',
       { fields: { ...validFields(), repo: 'a'.repeat(301) } },
@@ -169,6 +174,7 @@ describe('loadDraftForm', () => {
       fields: validFields(),
       excluded: ['role'],
       issueOpenedAt: 5,
+      excludedConsole: [2],
     };
     expect(loadDraftForm(saved, ID)).toEqual(saved);
   });
@@ -199,7 +205,32 @@ describe('loadDraftForm', () => {
       },
       excluded: ['screenshot'],
       issueOpenedAt: null,
+      excludedConsole: [],
     });
+  });
+
+  it('loads a form saved by M4, without excludedConsole', () => {
+    const m4Form: unknown = {
+      draftId: ID,
+      fields: validFields(),
+      excluded: ['role'],
+      issueOpenedAt: 1_700_000_000_000,
+    };
+    expect(loadDraftForm(m4Form, ID)).toEqual({
+      draftId: ID,
+      fields: validFields(),
+      excluded: ['role'],
+      issueOpenedAt: 1_700_000_000_000,
+      excludedConsole: [],
+    });
+  });
+
+  it('removes duplicate excluded console positions', () => {
+    const saved = {
+      ...emptyDraftForm(ID),
+      excludedConsole: [3, 1, 3],
+    };
+    expect(loadDraftForm(saved, ID).excludedConsole).toEqual([3, 1]);
   });
 
   it('still rejects an M3 draft with a broken field', () => {
@@ -292,5 +323,17 @@ describe('prefillRepo', () => {
   it('changes nothing when no repository is remembered', () => {
     const form = emptyDraftForm(ID);
     expect(prefillRepo(form, null)).toBe(form);
+  });
+});
+
+describe('setConsoleIncluded', () => {
+  it('excludes and re-includes a console error, keeping the list sorted', () => {
+    const excluded = setConsoleIncluded([4], 1, false);
+    expect(excluded).toEqual([1, 4]);
+    expect(setConsoleIncluded(excluded, 4, true)).toEqual([1]);
+  });
+
+  it('never adds a position twice', () => {
+    expect(setConsoleIncluded([2], 2, false)).toEqual([2]);
   });
 });

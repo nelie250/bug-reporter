@@ -1,3 +1,4 @@
+import { CONSOLE_KIND_LABELS, type ConsoleEntry } from './console-entry.ts';
 import type { TechnicalDetails } from './details.ts';
 import { detailRows, type ExcludableKey } from './detail-rows.ts';
 import { newIssueUrl, type RepoRef } from './github.ts';
@@ -23,19 +24,28 @@ export const SHORTENED_MARK = '… (shortened)';
 export const SHORTENED_NOTE =
   '> **Note:** This report was shortened to fit in a GitHub link. Text ending in “… (shortened)” was cut.';
 
-export type ShortenableField = 'steps' | 'expected' | 'actual';
+/** Text fields that are cut, all to the same length, when a link is too long. */
+type TextField = 'steps' | 'expected' | 'actual';
 
-const SHORTENABLE: readonly ShortenableField[] = [
-  'steps',
-  'expected',
-  'actual',
-];
+const TEXT_FIELDS: readonly TextField[] = ['steps', 'expected', 'actual'];
+
+/** What can be named in the "shortened" message. */
+export type ShortenableField = TextField | 'consoleErrors';
+
+export const SHORTENED_LABELS: Record<ShortenableField, string> = {
+  steps: FIELD_LABELS.steps,
+  expected: FIELD_LABELS.expected,
+  actual: FIELD_LABELS.actual,
+  consoleErrors: 'Console errors',
+};
 
 export interface IssueInput {
   repo: RepoRef;
   fields: ReportFields & { severity: Severity };
   details: TechnicalDetails;
   excluded: readonly ExcludableKey[];
+  /** Positions in `details.consoleErrors` to leave out. */
+  excludedConsole: readonly number[];
 }
 
 /**
@@ -82,8 +92,30 @@ export function inlineCode(value: string): string {
   return `${fence}${text}${fence}`.replace(/\|/g, '\\|');
 }
 
+/**
+ * A fenced code block that the text cannot close: the fence is made of more
+ * backticks than any run of backticks in the text, and at least three.
+ * Nothing inside is rendered as Markdown or HTML.
+ */
+export function fencedBlock(text: string, info = 'text'): string {
+  const longestRun = Math.max(
+    0,
+    ...Array.from(text.matchAll(/`+/g), (match) => match[0].length),
+  );
+  const fence = '`'.repeat(Math.max(3, longestRun + 1));
+  return `${fence}${info}\n${text}\n${fence}`;
+}
+
+/** The text of one console error: message, then stack lines. */
+export function consoleErrorText(entry: ConsoleEntry): string {
+  return [entry.message, ...entry.stack].join('\n').replace(/\r\n?/g, '\n');
+}
+
 export interface BodyOptions {
-  /** Maximum characters per shortenable field; undefined means no limit. */
+  /**
+   * Maximum characters per text field and per console error; undefined
+   * means no limit.
+   */
   cap?: number;
 }
 
@@ -96,21 +128,22 @@ export function buildIssueBody(
   input: IssueInput,
   options: BodyOptions = {},
 ): BuiltBody {
-  const shortened: ShortenableField[] = [];
-  const text = (field: ShortenableField): string => {
-    const escaped = escapeTesterText(input.fields[field]);
+  const shortened = new Set<ShortenableField>();
+  const shorten = (value: string, field: ShortenableField): string => {
     if (options.cap === undefined) {
-      return escaped;
+      return value;
     }
-    const cut = truncateCodePoints(escaped, options.cap, SHORTENED_MARK);
-    if (cut !== escaped) {
-      shortened.push(field);
+    const cut = truncateCodePoints(value, options.cap, SHORTENED_MARK);
+    if (cut !== value) {
+      shortened.add(field);
     }
     return cut;
   };
+  const text = (field: TextField): string =>
+    shorten(escapeTesterText(input.fields[field]), field);
 
   const sections: string[] = [];
-  for (const field of SHORTENABLE) {
+  for (const field of TEXT_FIELDS) {
     sections.push(`## ${FIELD_LABELS[field]}\n\n${text(field)}`);
   }
   sections.push(`## Severity\n\n${SEVERITY_LABELS[input.fields.severity]}`);
@@ -136,13 +169,60 @@ export function buildIssueBody(
     );
   }
 
+  const consoleSection = buildConsoleSection(input, (value) =>
+    shorten(value, 'consoleErrors'),
+  );
+  if (consoleSection) {
+    sections.push(consoleSection);
+  }
+
   sections.push('_Reported with Bug Reporter._');
 
-  if (shortened.length > 0) {
+  if (shortened.size > 0) {
     sections.unshift(SHORTENED_NOTE);
   }
 
-  return { body: sections.join('\n\n'), shortened };
+  const order: ShortenableField[] = [...TEXT_FIELDS, 'consoleErrors'];
+  return {
+    body: sections.join('\n\n'),
+    shortened: order.filter((field) => shortened.has(field)),
+  };
+}
+
+/** Console errors the tester kept, in their original order. */
+export function includedConsoleErrors(
+  input: Pick<IssueInput, 'details' | 'excludedConsole'>,
+): ConsoleEntry[] {
+  return input.details.consoleErrors.filter(
+    (_entry, index) => !input.excludedConsole.includes(index),
+  );
+}
+
+/**
+ * The "Console errors" section, or null when recording was off or every
+ * error was left out. Each error is in its own fenced block.
+ */
+function buildConsoleSection(
+  input: IssueInput,
+  shorten: (text: string) => string,
+): string | null {
+  if (input.details.consoleRecording === 'off') {
+    return null;
+  }
+  if (input.details.consoleErrors.length === 0) {
+    return '## Console errors\n\n_No console errors were recorded._';
+  }
+
+  const kept = includedConsoleErrors(input);
+  if (kept.length === 0) {
+    return null;
+  }
+
+  const blocks = kept.map((entry) => {
+    const times = entry.count > 1 ? ` (${entry.count} times)` : '';
+    return `**${CONSOLE_KIND_LABELS[entry.kind]}**${times}\n\n${fencedBlock(shorten(consoleErrorText(entry)))}`;
+  });
+  return ['## Console errors', ...blocks].join('\n\n');
 }
 
 export type FitResult =
@@ -151,8 +231,8 @@ export type FitResult =
 
 /**
  * Builds the new-issue link. When the encoded link is longer than
- * `maxLength`, Steps, Expected and Actual are shortened to the largest equal
- * length that fits, and a note is added. Fails when even empty fields do not
+ * `maxLength`, Steps, Expected, Actual and each console error are shortened
+ * to the largest equal length that fits, and a note is added. Fails when even empty fields do not
  * fit, instead of producing a link GitHub would reject.
  */
 export function fitIssue(
@@ -181,8 +261,11 @@ export function fitIssue(
   // Largest cap that fits: cap 0 fits, the longest field length does not.
   let low = 0;
   let high = Math.max(
-    ...SHORTENABLE.map((field) =>
+    ...TEXT_FIELDS.map((field) =>
       codePointLength(escapeTesterText(input.fields[field])),
+    ),
+    ...includedConsoleErrors(input).map((entry) =>
+      codePointLength(consoleErrorText(entry)),
     ),
   );
   while (low < high) {

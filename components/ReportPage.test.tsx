@@ -484,6 +484,7 @@ describe('ReportPage: drafts', () => {
       },
       excluded: ['screenshot', 'role'],
       issueOpenedAt: null,
+      excludedConsole: [],
     });
 
     expect(screen.getByLabelText('GitHub repository')).toHaveProperty(

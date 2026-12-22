@@ -1,6 +1,12 @@
 import { z } from 'zod/mini';
 
 import {
+  CONSOLE_RECORDING_STATES,
+  ConsoleEntriesSchema,
+  type ConsoleEntry,
+  type ConsoleRecording,
+} from './console-entry.ts';
+import {
   RectSchema,
   SizeSchema,
   type ElementPickedMessage,
@@ -24,6 +30,14 @@ export const TechnicalDetailsSchema = z.strictObject({
     pagePosition: z.strictObject({ x: z.number(), y: z.number() }),
   }),
   capturedAt: z.string(),
+  /*
+   * Added in M5. Drafts saved by M4 have neither, so both have defaults
+   * (AGENTS.md rule 11).
+   */
+  /** Whether console recording was running on the page when it was picked. */
+  consoleRecording: z._default(z.enum(CONSOLE_RECORDING_STATES), 'off'),
+  /** Recent errors from the page, oldest first. Already redacted. */
+  consoleErrors: z._default(ConsoleEntriesSchema, () => []),
 });
 
 export type TechnicalDetails = z.infer<typeof TechnicalDetailsSchema>;
@@ -86,10 +100,16 @@ function parseOs(ua: string): string {
  * the details stored in a report. Returns null when the page URL is not a
  * valid absolute URL. Query string and hash are removed.
  */
+export interface ConsoleCapture {
+  recording: ConsoleRecording;
+  errors: ConsoleEntry[];
+}
+
 export function buildTechnicalDetails(
   message: ElementPickedMessage,
   userAgent: string,
   now: Date,
+  console: ConsoleCapture = { recording: 'off', errors: [] },
 ): TechnicalDetails | null {
   const pageUrl = stripQueryAndHash(message.page.url);
   if (pageUrl === null) {
@@ -117,5 +137,7 @@ export function buildTechnicalDetails(
       },
     },
     capturedAt: now.toISOString(),
+    consoleRecording: console.recording,
+    consoleErrors: console.errors,
   };
 }

@@ -124,3 +124,50 @@ describe('screenshotFileName', () => {
     );
   });
 });
+
+describe('DraftSchema: drafts saved by older versions', () => {
+  it('loads an M4 draft without console fields, with defaults', () => {
+    const details = buildTechnicalDetails(
+      validMessage(),
+      'Mozilla/5.0 Chrome/143.0.0.0',
+      new Date(0),
+    );
+    if (!details) {
+      throw new Error('Expected details');
+    }
+    const { consoleRecording, consoleErrors, ...m4Details } = details;
+    void consoleRecording;
+    void consoleErrors;
+    const m4Draft: unknown = {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      createdAt: 0,
+      screenshot: 'data:image/png;base64,AAAA',
+      mark: null,
+      image: { width: 10, height: 10 },
+      details: m4Details,
+    };
+
+    const parsed = DraftSchema.safeParse(m4Draft);
+
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.details.consoleRecording).toBe('off');
+    expect(parsed.data?.details.consoleErrors).toEqual([]);
+  });
+
+  it('still rejects console errors of the wrong shape', () => {
+    const details = buildTechnicalDetails(
+      validMessage(),
+      'Mozilla/5.0 Chrome/143.0.0.0',
+      new Date(0),
+    );
+    const broken: unknown = {
+      id: '123e4567-e89b-42d3-a456-426614174000',
+      createdAt: 0,
+      screenshot: 'data:image/png;base64,AAAA',
+      mark: null,
+      image: { width: 10, height: 10 },
+      details: { ...details, consoleErrors: [{ message: 'x' }] },
+    };
+    expect(DraftSchema.safeParse(broken).success).toBe(false);
+  });
+});
