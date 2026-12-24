@@ -5,3 +5,6 @@ coverage
 pnpm-lock.yaml
 stats.html
 stats-*.json
+test-results
+playwright-report
+blob-report

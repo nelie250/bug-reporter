@@ -58,6 +58,16 @@
     </p>
 
     <section>
+      <h2>Checkout (deliberately broken)</h2>
+      <p>
+        Cart total: <span id="cart-total">€42.00</span>. Placing the order
+        fails: the page logs an error and then throws.
+      </p>
+      <button id="place-order" type="button">Place order</button>
+      <p class="status" id="order-status" role="status">Order not placed.</p>
+    </section>
+
+    <section>
       <h2>Link</h2>
       <a id="demo-link" class="link" href="#link-followed">Demo link</a>
     </section>
@@ -168,6 +178,19 @@
       window.addEventListener('unhandledrejection', () => {
         rejectionEvents += 1;
         renderErrorStatus();
+      });
+
+      // The deliberate bug: the cart has no summary, so reading its total
+      // throws. The page reports the failed request first, as real apps do.
+      const cart = { items: [{ sku: 'TEE-01', quantity: 1 }] };
+      document.getElementById('place-order').addEventListener('click', () => {
+        document.getElementById('order-status').textContent = 'Placing order…';
+        console.error('Checkout failed for ada@example.com: HTTP 500', {
+          orderId: 1042,
+          token: 'demo-secret-123',
+        });
+        document.getElementById('order-status').textContent =
+          `Total: ${cart.summary.total}`;
       });
 
       document

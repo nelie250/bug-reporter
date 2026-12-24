@@ -9,6 +9,11 @@ lerna-debug.log*
 
 node_modules
 .output
+
+# Playwright output (traces, screenshots, HTML report)
+test-results
+playwright-report
+blob-report
 stats.html
 stats-*.json
 .wxt

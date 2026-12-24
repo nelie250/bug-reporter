@@ -46,6 +46,13 @@ the tester uses the extension on it. Console recording adds
 `optional_host_permissions` for `https://*/*` and `http://*/*`: nothing is
 granted at install, and the popup asks for one site at a time.
 
+The end-to-end tests use a separate test build (`wxt build --mode e2e`,
+written to `.output/chrome-mv3-e2e`) that adds `<all_urls>` host access,
+because automation cannot click the toolbar button to grant `activeTab`, and
+Chrome refuses `tabs.captureVisibleTab` with a single-site host permission.
+`pnpm check:manifest` fails if that build ever reaches `.output/chrome-mv3`
+or the release zip.
+
 ### Console recording is opt-in per site
 
 A script injected after the click cannot see errors that already happened.
@@ -147,9 +154,10 @@ Strict TypeScript, Vitest, lint, and a popup with one button.
 
 ### M6: Release
 
-- [ ] Playwright test of the full flow on a deliberately broken demo page.
-- [ ] README with demo video, architecture diagram and privacy section.
-- [ ] GitHub Actions runs type-check, tests and build.
+- [x] Playwright test of the full flow on a deliberately broken demo page.
+- [x] README with architecture diagram and privacy section.
+- [ ] Demo video in the README (to be recorded; a placeholder is in place).
+- [x] GitHub Actions runs type-check, tests and build.
 
 ## Known limitations
 

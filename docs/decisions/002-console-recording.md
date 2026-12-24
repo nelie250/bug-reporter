@@ -30,7 +30,10 @@ bodies.
 - **The background owns registration.** `permissions.onAdded`/`onRemoved`,
   `runtime.onStartup` and `runtime.onInstalled` run one reconciliation
   (`syncRecording`), and the popup's on/off requests go through the same
-  serial queue, so two events never register the same id twice.
+  serial queue, so two events never register the same id twice. It accepts
+  on/off requests only from this extension's `popup.html`, checked by
+  extension id and exact URL. That page is not web-accessible, so no website
+  or content script can send as it.
 - **Main world to relay.** A `CustomEvent` named `bug-reporter:console` on
   `window`, with a JSON string as `detail`, since objects do not cross worlds.
   The main script keeps its own references to `dispatchEvent`, `CustomEvent`,

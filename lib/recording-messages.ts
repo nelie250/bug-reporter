@@ -36,16 +36,20 @@ export interface RecordingHandlerOptions {
 }
 
 /**
- * Accepts only this extension's popup: same extension id, no tab, and the
- * popup's own address. Content scripts and web pages cannot turn recording
- * on or off.
+ * Accepts only this extension's popup page: same extension id and the
+ * popup's own address. That is enough, because popup.html is not
+ * web-accessible: no website and no content script can send a message
+ * whose sender URL is this extension's popup.html. Content scripts and
+ * other extension pages (such as the report page) cannot turn recording on
+ * or off. The page may be in a tab (the end-to-end tests open it that way)
+ * or shown as the toolbar popup, which has no tab.
  */
 export function isFromPopup(
   sender: PopupSenderLike,
   extensionId: string,
   popupUrl: string,
 ): boolean {
-  if (!extensionId || sender.id !== extensionId || sender.tab !== undefined) {
+  if (!extensionId || sender.id !== extensionId) {
     return false;
   }
   if (typeof sender.url !== 'string') {

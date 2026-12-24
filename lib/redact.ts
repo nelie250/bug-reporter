@@ -28,6 +28,15 @@ const QUOTED_KEY_VALUE = new RegExp(
   'gi',
 );
 
+/**
+ * token: "abc" with an unquoted key, as the console serializer prints logged
+ * objects: {orderId: 1042, token: "abc"}.
+ */
+const BARE_KEY_QUOTED_VALUE = new RegExp(
+  `(?<![A-Za-z0-9_"'-])(${SECRET_KEY})(\\s*:\\s*)(["'])(?:\\\\.|(?!\\3)[^\\\\])*\\3`,
+  'gi',
+);
+
 /** token: abc, without quotes (logged objects, headers). */
 const PLAIN_KEY_VALUE = new RegExp(
   `(?<![A-Za-z0-9_-])(${SECRET_KEY})(\\s*:\\s*)(?!\\[redacted|Bearer\\b|Basic\\b|["'])([^\\s,;}\\]]+)`,
@@ -50,6 +59,7 @@ export function redactSecrets(text: string): string {
     .replace(AUTH_SCHEME, `$1 ${REDACTED}`)
     .replace(JWT, REDACTED)
     .replace(QUOTED_KEY_VALUE, `$1$2$1$3$4${REDACTED}$4`)
+    .replace(BARE_KEY_QUOTED_VALUE, `$1$2$3${REDACTED}$3`)
     .replace(KEY_EQUALS, `$1=${REDACTED}`)
     .replace(PLAIN_KEY_VALUE, `$1$2${REDACTED}`)
     .replace(EMAIL, REDACTED_EMAIL);

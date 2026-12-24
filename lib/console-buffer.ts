@@ -27,11 +27,14 @@ export function normalizeEvent(raw: RawConsoleEvent): ConsoleEntry {
     MAX_CONSOLE_MESSAGE,
   );
 
+  // Compared after redaction: the message is already redacted, so a first
+  // stack line that repeats it only matches once redacted too. One more line
+  // than needed is read, because that repeated line is then dropped.
   const stack = (raw.stack ?? '')
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line !== '' && line !== message)
-    .slice(0, MAX_STACK_LINES)
+    .filter((line) => line !== '')
+    .slice(0, MAX_STACK_LINES + 1)
     .map((line) =>
       cut(
         redactSecrets(
@@ -39,7 +42,9 @@ export function normalizeEvent(raw: RawConsoleEvent): ConsoleEntry {
         ),
         MAX_STACK_LINE,
       ),
-    );
+    )
+    .filter((line) => line !== message)
+    .slice(0, MAX_STACK_LINES);
 
   return { kind: raw.kind, message, stack, at: raw.at, count: 1 };
 }

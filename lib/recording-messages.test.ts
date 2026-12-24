@@ -65,9 +65,26 @@ describe('isFromPopup', () => {
     expect(isFromPopup({ id: ID, url: `${POPUP}?x=1` }, ID, POPUP)).toBe(true);
   });
 
+  it('accepts the popup page opened in a tab', () => {
+    expect(isFromPopup({ ...FROM_POPUP, tab: { id: 3 } }, ID, POPUP)).toBe(
+      true,
+    );
+  });
+
   it.each([
     ['another extension', { id: 'other', url: POPUP }],
-    ['a content script in a tab', { id: ID, url: POPUP, tab: { id: 3 } }],
+    [
+      'a content script in a tab',
+      { id: ID, url: 'https://shop.example/', tab: { id: 3 } },
+    ],
+    [
+      'a page pretending in its path',
+      { id: ID, url: `https://shop.example/${POPUP}` },
+    ],
+    [
+      'another extension’s popup',
+      { id: ID, url: 'chrome-extension://other/popup.html' },
+    ],
     [
       'the report page',
       { id: ID, url: `chrome-extension://${ID}/report.html` },

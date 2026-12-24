@@ -39,6 +39,34 @@ describe('normalizeEvent', () => {
     });
   });
 
+  it('drops the repeated first line when it held a secret', () => {
+    const normalized = normalizeEvent(
+      raw({
+        kind: 'unhandledrejection',
+        message: 'Error: Request failed: Bearer abc.def.ghi',
+        stack:
+          'Error: Request failed: Bearer abc.def.ghi\n    at send (https://shop.example/app.js:3:9)',
+      }),
+    );
+    expect(normalized.message).toBe(
+      `Error: Request failed: Bearer ${REDACTED}`,
+    );
+    expect(normalized.stack).toEqual([
+      'at send (https://shop.example/app.js:3:9)',
+    ]);
+  });
+
+  it(`still keeps ${MAX_STACK_LINES} lines after dropping the repeated one`, () => {
+    const lines = Array.from(
+      { length: 30 },
+      (_, index) => `at f${index} (a.js)`,
+    );
+    const normalized = normalizeEvent(
+      raw({ stack: ['TypeError: total is undefined', ...lines].join('\n') }),
+    );
+    expect(normalized.stack).toEqual(lines.slice(0, MAX_STACK_LINES));
+  });
+
   it('redacts secrets and emails in the message and the stack', () => {
     const normalized = normalizeEvent(
       raw({

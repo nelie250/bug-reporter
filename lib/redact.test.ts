@@ -45,6 +45,16 @@ describe('redactSecrets', () => {
     ["{'token': 'a\\'b'}", `{'token': '${REDACTED}'}`],
     ['{"userPassword": "x"}', `{"userPassword": "${REDACTED}"}`],
     ['{token: abc123, page: 2}', `{token: ${REDACTED}, page: 2}`],
+    // The console serializer's shape for logged objects.
+    [
+      '{orderId: 1042, token: "demo-secret-123"}',
+      `{orderId: 1042, token: "${REDACTED}"}`,
+    ],
+    [
+      "{password: 'a\\'b', user: 'ann'}",
+      `{password: '${REDACTED}', user: 'ann'}`,
+    ],
+    ['{apiKey: "x y z"}', `{apiKey: "${REDACTED}"}`],
     ['secret: s3cr3t', `secret: ${REDACTED}`],
   ])('hides the field in %j', (text, expected) => {
     expect(redactSecrets(text)).toBe(expected);
@@ -70,6 +80,11 @@ describe('redactSecrets', () => {
     'npm i @scope/pkg@1.2.3',
     'The auth flow failed',
   ])('leaves ordinary text alone: %j', (text) => {
+    expect(redactSecrets(text)).toBe(text);
+  });
+
+  it('leaves quoted values of ordinary keys alone', () => {
+    const text = '{orderId: 1042, status: "failed", tokens_left: 3}';
     expect(redactSecrets(text)).toBe(text);
   });
 
